@@ -8,6 +8,7 @@ namespace {
 int failures = 0, writes = 0;
 std::vector<std::vector<BYTE>> replies;
 const char* current = "";
+std::wstring product;
 
 void Check(bool ok, const char* expression, int line) {
     if (!ok) { std::printf("FAIL %s:%d %s\n", current, line, expression); ++failures; }
@@ -51,6 +52,7 @@ int HidDev::Read(std::vector<BYTE>& out, int) {
     replies.erase(replies.begin());
     return (int)out.size();
 }
+std::wstring HidProduct(const HidColl&) { return product; }
 
 int main() {
     struct Dongle { USHORT pid; const wchar_t* key; const wchar_t* name; };
@@ -83,6 +85,26 @@ int main() {
         PollHub5565Headsets(ctx);
         CHECK(ctx.out.empty() && !ctx.IsClaimed(0x10D6, d.pid) && writes == 1);
     }
+
+    product = L"DP-HS-1015";
+    current = "DP-HS-1015 reads the level after the echoed index";
+    auto dp = Context(0x10D6, 0xB011, {
+        Reply({ 0x55, 0x65, 0x01, 0x00 }), Reply({ 0x55, 0x65, 0x01, 0x1C }),
+    });
+    PollHub5565Headsets(dp);
+    CHECK(dp.out.size() == 1 && writes == 1);
+    if (dp.out.size() == 1) {
+        const auto& s = dp.out[0];
+        CHECK(s.name == L"DP-HS-1015" && s.connected && s.percent == 28 && !s.charging);
+    }
+
+    current = "DP-HS-1015 stays listed when the receiver is silent";
+    dp = Context(0x10D6, 0xB011, {});
+    PollHub5565Headsets(dp);
+    CHECK(dp.out.size() == 1 && dp.IsClaimed(0x10D6, 0xB011) && writes == 1);
+    if (dp.out.size() == 1)
+        CHECK(!dp.out[0].connected && dp.out[0].percent == -1 && dp.out[0].showLastBatteryOffline);
+    product.clear();
 
     current = "other 10D6 dongles are not asked";
     auto ctx = Context(0x10D6, 0x4801, { Reply({ 0x55, 0x65, 0x4B, 0x02 }) });

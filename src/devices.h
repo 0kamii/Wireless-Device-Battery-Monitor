@@ -39,6 +39,7 @@ struct DeviceStatus {
     // Windows device container id ("{...}") of a game controller on a Bluetooth link, for the opt-in
     // "Disconnect idle Bluetooth controllers"; empty for everything else.
     std::wstring btContainer;
+    bool showLastBatteryOffline = false;  // show the last reading, dimmed, when the receiver reports no link
 };
 
 // Drops repeats of the same device. Two nodes can describe one physical device (a mouse behind its
