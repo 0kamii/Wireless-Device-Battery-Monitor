@@ -18,6 +18,7 @@ set(WB_PORTABLE_DRIVERS
     aula_mouse.cpp
     barracuda_pro.cpp
     beitong.cpp
+    bloody.cpp
     cherry.cpp
     chimera.cpp
     coolermaster.cpp
