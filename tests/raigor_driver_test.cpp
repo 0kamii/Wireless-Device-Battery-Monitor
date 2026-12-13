@@ -41,13 +41,15 @@ int main() {
             PollRaigor(ctx); assert(opens == 1 && writes == 1);
         }
     }
-    {  // 32C2:0064 "2.4G Mouse" dongle: same collection and frames
-        auto c = Collection(0x0064); c.vid = 0x32C2;
+    for (USHORT pid : {USHORT(0x0064), USHORT(0x0066)}) {  // 32C2 "2.4G Mouse" dongles: same collection and frames
+        auto c = Collection(pid); c.vid = 0x32C2;
         auto ctx = Poll(c, {Page(57)});
         assert(ctx.out.size() == 1 && ctx.out[0].percent == 57);
-        assert(ctx.out[0].key == L"raigor:32C2:0064" && ctx.IsClaimed(0x32C2, 0x0064));
-        c.pid = 0x0066;  // only the reported product id
-        ctx = Poll(c, {Page(57)});
+        assert(ctx.out[0].key == L"raigor:32C2:" + Hex4(pid) && ctx.IsClaimed(0x32C2, pid));
+    }
+    {  // an unknown 32C2 product id is not claimed
+        auto c = Collection(0x0065); c.vid = 0x32C2;
+        auto ctx = Poll(c, {Page(57)});
         assert(ctx.out.empty() && opens == 0);
     }
     auto ctx = Poll(Collection(), {{0xB5, 0x67, 1, 2, 3, 4, 9, 42}});

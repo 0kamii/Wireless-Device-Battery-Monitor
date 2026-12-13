@@ -9,7 +9,7 @@
 // mouse keeps its last value (graceSec). This firmware does not report charging at all.
 // Protocol: github.com/tuttizpro218/t20-battery (docs/PROTOCOL.md), verified live on a Fantech
 // Raigor III dongle 1EA7:0066 (chunk 94 = 35 09 40 38 -> 64%).
-// 32C2:0064 (Discord request, untested): another "2.4G Mouse" dongle with the same product id and the same
+// 32C2:0064 and 32C2:0066 (device requests, untested): other "2.4G Mouse" dongles with the same
 // FFB5:0001 8/8 collection, so the same query is sent; only replies of the exact frame shape are accepted.
 #include "drivers.h"
 #include "family_readers.h"
@@ -20,7 +20,8 @@ namespace {
 
 constexpr USHORT kVid = 0x1EA7;
 bool IsDongle(USHORT vid, USHORT pid) {
-    return (vid == kVid && (pid == 0x0066 || pid == 0x0064)) || (vid == 0x32C2 && pid == 0x0064);
+    return (vid == kVid && (pid == 0x0066 || pid == 0x0064)) ||
+           (vid == 0x32C2 && (pid == 0x0064 || pid == 0x0066));
 }
 
 bool QueryBattery(HidDev &d, int &pct)
