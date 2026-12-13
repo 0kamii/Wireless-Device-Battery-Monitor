@@ -11,3 +11,7 @@ if(WB_BUILD_LINUX AND NOT WIN32)
     target_link_libraries(json_output_test PRIVATE wb_headers)
     add_test(NAME json_output_test COMMAND json_output_test)
 endif()
+
+# Portable protocol regression tests (no Windows SDK or hardware required).
+add_executable(huawei_freebuds_protocol_test huawei_freebuds_protocol_test.cpp)
+add_test(NAME huawei_freebuds_protocol_test COMMAND huawei_freebuds_protocol_test)

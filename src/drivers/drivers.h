@@ -222,6 +222,9 @@ void PollArmorX(PollContext& ctx);  // BigBigWon Armor X Pro: level over Bluetoo
 void PollGenericHid(PollContext &ctx);
 void SetAutoDetectEnabled(bool on);  // the menu option; off by default
 void PollAutoDetect(PollContext& ctx);  // unclaimed devices with the exact layout of a shared protocol family
+bool HuaweiFreeBudsName(const std::wstring& name);
+void KeepHuaweiFreeBuds(const std::vector<std::uint64_t>& connected);
+bool ReadHuaweiFreeBuds(std::uint64_t addr, DeviceStatus& status);
 void PollBluetooth(PollContext &ctx);
 void PollXInput(PollContext &ctx);
 DWORD LastGamepadActivityTick();  // last XInput state change, for idle detection

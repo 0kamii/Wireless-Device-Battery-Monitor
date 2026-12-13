@@ -317,6 +317,7 @@ void PollBluetooth(PollContext& ctx) {
     std::map<std::wstring, std::wstring> containerCat;   // container id -> device container category
     std::map<std::wstring, bool> containerConn;          // container id -> main BT device node connected
     std::map<std::wstring, UINT64> containerAddr;        // container id -> Bluetooth address
+    std::map<std::wstring, UINT64> connectedClassicAddr; // connected BTHENUM Classic device only
     std::map<std::wstring, Found> battery;
     SP_DEVINFO_DATA dd{ sizeof(dd) };
     for (DWORD i = 0; SetupDiEnumDeviceInfo(di, i, &dd); i++) {
@@ -348,6 +349,8 @@ void PollBluetooth(PollContext& ctx) {
                 // Classic and LE nodes can share one container. Keep it connected when
                 // either transport is active, regardless of device enumeration order.
                 containerConn[cid] = MergeConnectedState(containerConn[cid], conn != DEVPROP_FALSE);
+                if (conn != DEVPROP_FALSE && !wcsncmp(inst, L"BTHENUM\\DEV_", 12))
+                    if (UINT64 classic = BtAddress(inst)) connectedClassicAddr[cid] = classic;
             }
         }
 
@@ -379,6 +382,13 @@ void PollBluetooth(PollContext& ctx) {
         hidIds[cont] = { c.vid, c.pid };
         if (ctx.IsClaimed(c.vid, c.pid)) reported.insert(cont);
     }
+
+    std::vector<std::uint64_t> connectedHuawei;
+    for (const auto& [cid, classic] : connectedClassicAddr) {
+        auto it = containerName.find(cid);
+        if (it != containerName.end() && HuaweiFreeBudsName(it->second)) connectedHuawei.push_back(classic);
+    }
+    KeepHuaweiFreeBuds(connectedHuawei);
 
     bool watching = false, waited = false;
     for (auto& [cid, f] : battery) {
@@ -415,7 +425,10 @@ void PollBluetooth(PollContext& ctx) {
         }
         if (s.kind == DeviceKind::Other) s.kind = GuessKind(s.name);
         auto addr = containerAddr.find(cid);
-        if (s.kind == DeviceKind::Headset && addr != containerAddr.end()) {
+        auto classic = connectedClassicAddr.find(cid);
+        const bool huawei = online && classic != connectedClassicAddr.end() &&
+                            ReadHuaweiFreeBuds(classic->second, s);
+        if (!huawei && s.kind == DeviceKind::Headset && addr != containerAddr.end()) {
             // The passive BLE watcher starts with the first Bluetooth headset and keeps running. Right
             // after it starts, wait once (up to 3 s) for broadcasts, which come about every 1-2 s.
             bool justStarted = false;

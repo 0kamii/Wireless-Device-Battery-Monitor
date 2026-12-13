@@ -116,6 +116,8 @@ test: test-update-core test-update-win test-update-signature
 	./build/razer_barracuda_x_test.exe
 	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/bt_session_gate_test.cpp -o build/bt_session_gate_test.exe
 	./build/bt_session_gate_test.exe
+	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/huawei_freebuds_protocol_test.cpp -o build/huawei_freebuds_protocol_test.exe
+	./build/huawei_freebuds_protocol_test.exe
 	$(CXX) -std=c++17 -O2 -Wall tests/rapoo_protocol_test.cpp -o build/rapoo_protocol_test.exe
 	./build/rapoo_protocol_test.exe
 	$(CXX) -std=c++17 -O2 -Wall tests/sony_inzone_protocol_test.cpp -o build/sony_inzone_protocol_test.exe

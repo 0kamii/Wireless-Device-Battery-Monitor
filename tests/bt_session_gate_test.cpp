@@ -20,7 +20,7 @@ int main() {
     // A device seen for the first time is asked at once; then not again for kMinGapMs, with the reading reused.
     CHECK(g.MayOpen(a, t) && !g.Last(a));
     g.Succeeded(a, t, 70);
-    for (std::uint64_t step : { 250ULL, 2500ULL, 3000ULL, 15000ULL, kMinGapMs - 1 }) {
+    for (std::uint64_t step : { 250ULL, 2500ULL, 3000ULL, 15000ULL, static_cast<unsigned long long>(kMinGapMs - 1) }) {
         CHECK(!g.MayOpen(a, t + step));
         CHECK(g.Last(a) && *g.Last(a) == 70);
     }
