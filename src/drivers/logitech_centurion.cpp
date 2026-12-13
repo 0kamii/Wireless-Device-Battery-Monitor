@@ -1,8 +1,8 @@
-// Logitech G PRO X 2 LIGHTSPEED (046D:0AF7), G522 LIGHTSPEED (046D:0B18) and ASTRO A20 X (046D:0B35)
-// headsets over their 2.4 GHz receivers.
+// Logitech G PRO X 2 LIGHTSPEED (046D:0AF7), G522 LIGHTSPEED (046D:0B18), G325 LIGHTSPEED (046D:0B21)
+// and ASTRO A20 X (046D:0B35) headsets over their 2.4 GHz receivers.
 //
 // Not HID++ on FF43: Logitech's "Centurion" transport on the vendor collection FFA0:0001, 64-byte
-// output / input report 51 (G522 and A20 X: prefix 50 23). Protocol as documented by HeadsetControl
+// output / input report 51 (G522, G325 and A20 X: prefix 50 23). Protocol as documented by HeadsetControl
 // (GPL-3.0, lib/devices/logitech_gpro_x2_lightspeed.hpp, logitech_g522_lightspeed.hpp,
 // logitech_astro_a20x.hpp and protocols/logitech_centurion_protocol.hpp), Solaar (its PRO X 2 device dump),
 // HaloBattery (MIT, providers/logitech_centurion.py, confirmed on hardware in its issue #103).
@@ -16,9 +16,13 @@
 //
 // Root (index 0) function 0 with feature 0003 gives the receiver's bridge index; through the bridge,
 // Root function 0 with 0104 gives the headset's battery feature index; its function 0 answers
-// [level %] [..] [state], state 1 / 2 = charging, 3 = charged. PRO X 2 firmware without 0104 gets
-// HeadsetControl's fixed request 51 08 00 03 1A 00 03 00 04 0A instead (never sent to the G522 / A20 X).
-// Only these reads are sent; no setting is changed. Untested here.
+// [level %] [..] [state], state 1 / 2 = charging, 3 = charged. On the G325 (046D:0B21), function 0
+// reports coarse 10 % steps while function 1 returns [voltage hi][voltage lo][temp1 x2][temp2 x2]..
+// in millivolts (verified on hardware: 0E 5A = 3674 mV -> 0E 59 = 3673 mV while discharging at 10 %).
+// When discharging, interpolating that live millivolt reading gives 1 % resolution; while charging or
+// full (where terminal voltage rises with charge current), function 0's percentage is kept. PRO X 2
+// firmware without 0104 gets HeadsetControl's fixed request 51 08 00 03 1A 00 03 00 04 0A instead
+// (never sent to the G522 / G325 / A20 X). Only these reads are sent; no setting is changed.
 #include "drivers.h"
 
 #include <map>
@@ -34,14 +38,30 @@ struct Model {
     USHORT pid;
     std::vector<BYTE> prefix;
     const wchar_t* name;
-    bool legacy;  // the PRO X 2's fixed battery request as a fallback
+    bool legacy;       // the PRO X 2's fixed battery request as a fallback
+    bool readVoltage;  // query 0x0104 fn 1 for live mV and 1 % discharging resolution (G325 fn 0 is 10 % stepped)
 };
 
 const Model kModels[] = {
-    { 0x0AF7, { 0x51 }, L"Logitech G PRO X 2 LIGHTSPEED", true },
-    { 0x0B18, { 0x50, 0x23 }, L"Logitech G522 LIGHTSPEED", false },
-    { 0x0B35, { 0x50, 0x23 }, L"Logitech ASTRO A20 X", false },
+    { 0x0AF7, { 0x51 }, L"Logitech G PRO X 2 LIGHTSPEED", true, false },
+    { 0x0B18, { 0x50, 0x23 }, L"Logitech G522 LIGHTSPEED", false, false },
+    { 0x0B21, { 0x50, 0x23 }, L"Logitech G325 LIGHTSPEED", false, true },
+    { 0x0B35, { 0x50, 0x23 }, L"Logitech ASTRO A20 X", false, false },
 };
+
+// Voltage -> % for a single-cell Li-ion battery (same discharge table as logitech.cpp LiIonPercent).
+int LiIonPercent(int mv) {
+    static const int v[] = { 4186, 4067, 3989, 3922, 3859, 3811, 3778, 3751, 3717, 3671, 3646, 3579, 3500 };
+    static const int p[] = { 100, 90, 80, 70, 60, 50, 40, 30, 20, 10, 5, 2, 0 };
+    if (mv >= v[0]) return p[0];
+    for (int i = 1; i < 13; ++i) {
+        if (mv >= v[i]) {
+            int span = v[i - 1] - v[i];
+            return p[i] + ((p[i - 1] - p[i]) * (mv - v[i]) + span / 2) / (span ? span : 1);
+        }
+    }
+    return p[12];
+}
 
 std::vector<BYTE> Frame(const std::vector<BYTE>& pre, const std::vector<BYTE>& payload) {
     std::vector<BYTE> f(64, 0);
@@ -77,9 +97,11 @@ Err AskDirect(HidDev& d, const std::vector<BYTE>& pre, BYTE index, std::vector<B
     return ok ? Err::None : Err::Failed;
 }
 
-Err AskBridged(HidDev& d, const std::vector<BYTE>& pre, BYTE bridge, BYTE index, std::vector<BYTE> params, std::vector<BYTE>& data) {
+Err AskBridged(HidDev& d, const std::vector<BYTE>& pre, BYTE bridge, BYTE index, BYTE fn, std::vector<BYTE> params,
+               std::vector<BYTE>& data) {
     size_t size = 3 + params.size();
-    std::vector<BYTE> p = { bridge, 0x11, (BYTE)((size >> 8) & 0x0F), (BYTE)size, 0x00, index, 0x01 };
+    std::vector<BYTE> p = { bridge, 0x11, (BYTE)((size >> 8) & 0x0F), (BYTE)size, 0x00, index,
+                            (BYTE)((fn << 4) | 0x01) };
     p.insert(p.end(), params.begin(), params.end());
     bool acked = false;
     Err result = Err::Failed;
@@ -139,7 +161,7 @@ Err Read(const HidColl& c, const Model& m, DeviceStatus& s) {
         idx.first = data[0];
     }
     if (!idx.second) {
-        Err e = AskBridged(d, m.prefix, idx.first, 0x00, { 0x01, 0x04 }, data);
+        Err e = AskBridged(d, m.prefix, idx.first, 0x00, 0, { 0x01, 0x04 }, data);
         if (e == Err::None) e = (!data.empty() && data[0]) ? Err::None : Err::NotSupported;
         if (e == Err::NotSupported && m.legacy) {
             int level = -1;
@@ -151,7 +173,7 @@ Err Read(const HidColl& c, const Model& m, DeviceStatus& s) {
         if (e != Err::None) return e;
         idx.second = data[0];
     }
-    Err e = AskBridged(d, m.prefix, idx.first, idx.second, {}, data);
+    Err e = AskBridged(d, m.prefix, idx.first, idx.second, 0, {}, data);
     if (e != Err::None) {
         idx.second = 0;  // look the feature up again next time
         return e;
@@ -161,6 +183,16 @@ Err Read(const HidColl& c, const Model& m, DeviceStatus& s) {
     s.percent = data[0];
     s.charging = state == 1 || state == 2;
     s.full = state == 3;
+    if (m.readVoltage) {
+        std::vector<BYTE> vdata;
+        if (AskBridged(d, m.prefix, idx.first, idx.second, 1, {}, vdata) == Err::None && vdata.size() >= 2) {
+            int mv = (vdata[0] << 8) | vdata[1];
+            if (mv >= 2500 && mv <= 4500) {
+                s.millivolts = mv;
+                if (!s.charging && !s.full) s.percent = LiIonPercent(mv);
+            }
+        }
+    }
     return Err::None;
 }
 
