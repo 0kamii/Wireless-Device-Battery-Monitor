@@ -1,5 +1,6 @@
 // Smaller mouse brands, each with a community-documented battery protocol:
-//  * Motospeed X6 (Realtek VID 0BDA, receivers FFE0 / FFF2, interface 4): output report B5 [06],
+//  * Motospeed X6 and Realtek-ODM receivers (VID 0BDA, FFE0 / FFE1 / FFE5 / FFF2, interface 4):
+//    output report B5 [06],
 //    reply report B4, byte 20 = level (+128 while charging). The cable (FFF1) reports no battery.
 //    From github.com/Jacobz888/LGSTrayBattery-MotospeedX6.
 //  * Xenta receivers (Delux M900 Pro, Attack Shark X6 / R1 / X11 / X3 Max / V3 Pro / V6; VID 1D57): the receiver
@@ -94,7 +95,7 @@ bool ReadUntil(HidDev& d, std::vector<BYTE>& r, int timeoutMs, Match match) {
 }
 
 void PollMotospeed(PollContext& ctx) {
-    for (USHORT pid : { (USHORT)0xFFE0, (USHORT)0xFFF2, (USHORT)0xFFF1 }) {
+    for (USHORT pid : { (USHORT)0xFFE0, (USHORT)0xFFE1, (USHORT)0xFFE5, (USHORT)0xFFF2, (USHORT)0xFFF1 }) {
         if (ctx.IsClaimed(0x0BDA, pid)) continue;
         for (const HidColl* c : ctx.Find(0x0BDA, pid, [](const HidColl& c) { return c.iface == 4 && c.outLen() >= 21; })) {
             DeviceStatus s;
