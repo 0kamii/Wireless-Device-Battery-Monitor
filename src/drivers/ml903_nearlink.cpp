@@ -17,7 +17,7 @@
 namespace {
 
 constexpr USHORT kVid = 0x369B;
-constexpr USHORT kPid = 0x0024;
+constexpr USHORT kPids[] = { 0x0024, 0x0114, 0x0134 };
 constexpr USHORT kUsagePage = 0xFFA0;
 constexpr USHORT kUsage = 0x0002;
 constexpr size_t kReportLength = 64;
@@ -55,32 +55,34 @@ bool QueryMl903Battery(const HidColl& c, int& percent) {
 }  // namespace
 
 void PollMl903Nearlink(PollContext& ctx) {
-    if (ctx.IsClaimed(kVid, kPid)) return;
+    for (USHORT pid : kPids) {
+        if (ctx.IsClaimed(kVid, pid)) continue;
 
-    for (const HidColl* c : ctx.Find(kVid, kPid, [](const HidColl& c) {
-             return c.page() == kUsagePage &&
-                    c.usage() == kUsage &&
-                    c.inLen() == kReportLength &&
-                    c.outLen() == kReportLength;
-         })) {
+        for (const HidColl* c : ctx.Find(kVid, pid, [](const HidColl& c) {
+                 return c.page() == kUsagePage &&
+                        c.usage() == kUsage &&
+                        c.inLen() == kReportLength &&
+                        c.outLen() == kReportLength;
+             })) {
 
-        DeviceStatus s;
-        s.key = L"thunderobot:ml903:nearlink";
-        s.name = L"Thunderobot ML903";
-        s.kind = DeviceKind::Mouse;
-        s.via = L"NearLink receiver";
-        s.asleep = true;
-        s.graceSec = 1800;
+            DeviceStatus s;
+            s.key = L"thunderobot:ml903:nearlink:" + Hex4(pid);
+            s.name = L"Thunderobot ML903";
+            s.kind = DeviceKind::Mouse;
+            s.via = L"NearLink receiver";
+            s.asleep = true;
+            s.graceSec = 1800;
 
-        int percent = -1;
-        if (QueryMl903Battery(*c, percent)) {
-            s.percent = percent;
-            s.asleep = false;
+            int percent = -1;
+            if (QueryMl903Battery(*c, percent)) {
+                s.percent = percent;
+                s.asleep = false;
+            }
+
+            // Keep the device registered even if it is temporarily asleep
+            // or does not answer. BatteryHub can retain its previous reading.
+            ctx.Add(s, kVid, pid);
+            break;
         }
-
-        // Keep the device registered even if it is temporarily asleep
-        // or does not answer. BatteryHub can retain its previous reading.
-        ctx.Add(s, kVid, kPid);
-        return;
     }
 }
