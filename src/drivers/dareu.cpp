@@ -182,6 +182,13 @@ void PollDareu(PollContext& ctx) {
         { 0x260D, 0x1074, L"DAREU EM901X", false, false },
         { 0x260D, 0x1125, L"Sharkoon Skiller SGM50W", false, false },
         { 0x14A5, 0xC009, L"iRocks M31R", false, true },
+        { 0x047D, 0x80D6, L"Kensington SlimBlade Pro", false, false },
+        { 0x3299, 0x006A, L"Endorfy Lix Plus", false, false },
+        { 0x3299, 0x006C, L"Endorfy LIX Plus Onix", false, false },
+        { 0x3299, 0x006E, L"Endorfy 2.4G receiver", false, false },
+        { 0x260D, 0x1062, L"DAREU 260D receiver", false, false },
+        { 0x260D, 0x1079, L"DAREU 260D receiver", false, false },
+        { 0x260D, 0x2017, L"DAREU 260D receiver", false, true },
     };
     // Prefer a valid cable reading over potentially cached receiver telemetry.
     bool em901xRead = false;
