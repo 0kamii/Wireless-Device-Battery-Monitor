@@ -65,7 +65,7 @@ bool ReadBattery(const HidColl& c, int& percent, bool& charging) {
 }  // namespace
 
 void PollPlantronics(PollContext& ctx) {
-    for (USHORT pid : { (USHORT)0x02EE, (USHORT)0x02F7 }) {
+    for (USHORT pid : { (USHORT)0x02E6, (USHORT)0x02EE, (USHORT)0x02F7 }) {
         if (ctx.IsClaimed(kVid, pid)) continue;
         for (const HidColl* c : ctx.Find(kVid, pid, [](const HidColl& c) { return c.page() == 0xFFA2 && c.usage() == 0x0003; })) {
             int percent = -1;
