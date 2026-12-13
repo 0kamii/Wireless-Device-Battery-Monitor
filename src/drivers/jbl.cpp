@@ -84,6 +84,7 @@ constexpr Hidv1Model kHidv1Models[] = {
     // Quantum 800 (203E): QuantumENGINE's Q800 HIDV1 uses the same GET 68 / GET 49 on interface 5, FF00:0001
     // (read on hardware by a user). No charging state.
     { 0x203E, 5, 0, L"JBL Quantum 800" },
+    { 0x203C, 5, 0, L"JBL Quantum 600 Wireless" },
 };
 
 void PollHidv1(PollContext& ctx) {
