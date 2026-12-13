@@ -27,7 +27,7 @@ const USHORT kVid = 0x5253;
 const USHORT kVidRealtek = 0x3837;
 // 3837 dongle PIDs seen in the wild; kept explicit so keyboards and the G3 V2 on the same vendor
 // id are never probed with this protocol.
-const USHORT kRealtekPids[] = { 0x100C, 0x100B, 0x100A, 0x1001, 0x1012 };
+const USHORT kRealtekPids[] = { 0x100C, 0x100B, 0x100A, 0x1009, 0x1001, 0x1012 };
 const BYTE kCmdStatus = 0x06;
 // Feature reports, in the order they are tried. Some receivers answer on the family's short report 11
 // instead of 12 (same bytes): HaloBattery (MIT, providers/mchose.py, M7 Ultra on 5253:1020) and MouseDock
