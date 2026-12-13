@@ -4,7 +4,8 @@
 //
 // Source: Bloody Wireless M-Esport Editor (2026.0908), ESAPI.dll and embedded VendorConfig.ini
 // (GetFirmwareVersion, setUiReadyForNotify, m_onVendorRecv). Verified live on a Bloody R72 Ultra
-// via its 2.4 GHz shared receiver (1956:3031) and USB cable (1956:3065).
+// via its 2.4 GHz shared receiver (1956:3031); wired USB cable PIDs and charging/dock flags are
+// derived from Wireless M-Esport Editor and covered by simulated tests.
 //
 // Transport:
 //  * Command collection: FF02:0001 (9-byte feature report, 65-byte input/output reports, Report ID 0x00).

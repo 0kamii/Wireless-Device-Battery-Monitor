@@ -1,8 +1,10 @@
 // Bloody Wireless M-Esport mice (R72 / R73 / R76 / R77 series, VID 0x1956, E-Signal platform).
 // Protocol notes and the 28-model table from Bloody Wireless M-Esport Editor (ESAPI.dll and
-// VendorConfig.ini) live in bloody_protocol.h. Tested on a Bloody R72 Ultra (receiver 1956:3031,
-// cable 1956:3065). Only read-only queries (0x80 firmware/link check and 0x80 0xFF status notify)
-// are ever sent; older R36 Pro/Ultra devices (3001..3004, different ESAPI.dll) are not matched.
+// VendorConfig.ini) live in bloody_protocol.h. Tested live on a Bloody R72 Ultra over its 2.4 GHz
+// receiver (1956:3031); wired USB cable PIDs and charging/dock flags come from Wireless M-Esport
+// Editor and are covered by simulated tests. Only read-only queries (0x80 firmware/link check and
+// 0x80 0xFF status notify) are ever sent; older R36 Pro/Ultra devices (3001..3004, different
+// ESAPI.dll) are not matched.
 #include "drivers.h"
 #include "bloody_protocol.h"
 
