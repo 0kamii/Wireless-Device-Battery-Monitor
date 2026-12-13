@@ -168,7 +168,7 @@ bool ReadBattery20(Hidpp& h, BYTE idx, USHORT pid, DeviceStatus& s) {
         if (h.Call(idx, f, 0, {}, p) && p.size() >= 3) {
             s.millivolts = (p[0] << 8) | p[1];
             s.charging = (p[2] & 0x80) != 0;
-            if (s.millivolts) s.percent = LiIonPercent(s.millivolts);
+            if (s.millivolts) { s.percent = LiIonPercent(s.millivolts); s.percentFromVoltage = true; }
             return true;
         }
     }
@@ -176,7 +176,9 @@ bool ReadBattery20(Hidpp& h, BYTE idx, USHORT pid, DeviceStatus& s) {
         if (h.Call(idx, f, 0, {}, p) && p.size() >= 3) {
             s.millivolts = (p[0] << 8) | p[1];
             s.charging = p[2] == 0x03;
-            if (s.millivolts) s.percent = HeadsetPercent(pid, s.millivolts);
+            if (s.millivolts) { s.percent = HeadsetPercent(pid, s.millivolts); s.percentFromVoltage = true; }
+            // G HUB has a charging curve for the PRO X Wireless (pro_x_wireless_headset_battery.xml).
+            if (pid == 0x0AAA || pid == 0x0ABA) s.chargeCurve = 1;  // voltage_charge::Curve::ProXWireless
             return true;
         }
     }

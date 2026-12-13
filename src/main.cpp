@@ -28,6 +28,7 @@
 #include "drivers/hidpp_events.h"
 #include "hid_listener.h"
 #include "alert_rules.h"
+#include "voltage_charge.h"
 #include "devices.h"
 #include "drivers/drivers.h"
 #include "battery_history.h"
@@ -1640,9 +1641,22 @@ struct IdleReading { int pct; ULONGLONG at; };
 std::map<std::wstring, IdleReading> g_idlePct;
 constexpr ULONGLONG kIdlePctMaxAgeMs = 12ull * 60 * 60 * 1000;
 
+// Devices whose percent comes from their voltage (Logitech G headsets: G PRO X Wireless, G733...) read far too
+// high while charging and just after; see voltage_charge.h.
+std::map<std::wstring, voltage_charge::State> g_voltageCharge;
+
 void SmoothCharging(DeviceStatus& s) {
     if (s.percent < 0 || s.name.empty() || s.name.find(L"wireless device") != std::wstring::npos) return;
     ULONGLONG now = GetTickCount64();
+    if (s.percentFromVoltage) {
+        int shown = voltage_charge::Adjust(g_voltageCharge[s.name], s.charging, s.full, s.percent, s.millivolts,
+                                           (voltage_charge::Curve)s.chargeCurve, now);
+        if (shown != s.percent) {
+            s.percent = shown;
+            s.levelText.clear();
+        }
+        return;
+    }
     if (!s.charging) {
         g_idlePct[s.name] = { s.percent, now };
         return;
