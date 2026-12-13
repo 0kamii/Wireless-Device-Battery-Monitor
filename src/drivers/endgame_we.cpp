@@ -11,7 +11,8 @@
 
 namespace {
 
-constexpr USHORT kVid = 0x3367, kPid = 0x1961;
+constexpr USHORT kVid = 0x3367;
+constexpr USHORT kPids[] = { 0x1960, 0x1961 };
 constexpr BYTE kBattery = 0x04, kLink = 0x03;
 
 std::vector<BYTE> Frame(BYTE op) {
@@ -68,9 +69,10 @@ std::wstring ReceiverKey(const std::wstring& path) {
 }  // namespace
 
 void PollEndgameWe(PollContext& ctx) {
-    if (ctx.IsClaimed(kVid, kPid)) return;
-    auto ins = ctx.Find(kVid, kPid, [](const HidColl& c) { return c.page() == 0xFF01 && c.usage() == 0x0000 && c.inLen() >= 17; });
-    for (const HidColl* f : ctx.Find(kVid, kPid, [](const HidColl& c) { return c.page() == 0xFF02 && c.usage() == 0x0002 && c.featLen() >= 17; })) {
+    for (USHORT pid : kPids) {
+        if (ctx.IsClaimed(kVid, pid)) continue;
+        auto ins = ctx.Find(kVid, pid, [](const HidColl& c) { return c.page() == 0xFF01 && c.usage() == 0x0000 && c.inLen() >= 17; });
+        for (const HidColl* f : ctx.Find(kVid, pid, [](const HidColl& c) { return c.page() == 0xFF02 && c.usage() == 0x0002 && c.featLen() >= 17; })) {
         const HidColl* inColl = nullptr;
         for (const HidColl* i : ins)
             if (ReceiverKey(i->path) == ReceiverKey(f->path)) inColl = i;
@@ -82,7 +84,7 @@ void PollEndgameWe(PollContext& ctx) {
         bool gotLink = Query(feat, in, kLink, link);
         if (!gotBattery || battery[0] > 100) continue;
         DeviceStatus s;
-        s.key = L"endgame:1961";
+        s.key = L"endgame:" + Hex4(pid);
         s.name = L"Endgame Gear XM2we";
         s.kind = DeviceKind::Mouse;
         s.via = L"2.4 GHz receiver";
@@ -94,7 +96,8 @@ void PollEndgameWe(PollContext& ctx) {
         } else {
             s.asleep = true;  // the receiver answered, the mouse is not linked: keep the last value
         }
-        ctx.Add(s, kVid, kPid);
+        ctx.Add(s, kVid, pid);
         return;
+        }
     }
 }
