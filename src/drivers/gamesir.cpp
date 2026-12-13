@@ -75,7 +75,7 @@ void PollCyclone3(PollContext& ctx, USHORT vid, USHORT pid) {
 // G7 Pro 8K PC (Aimlabs) on its cable (10C5) or 2.4 GHz receiver (10C6): the same 12 report on FFF0:0040, asked
 // with 0F F2 (tested on hardware by a user). An unpaired
 // receiver streams report 12 followed by zeros only.
-bool IsG7Pro8k(USHORT pid) { return pid == 0x10C5 || pid == 0x10C6; }
+bool IsG7Pro8k(USHORT pid) { return pid == 0x10C5 || pid == 0x10C6 || pid == 0x10B8; }
 
 }  // namespace
 
