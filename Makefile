@@ -268,6 +268,10 @@ test: test-update-core test-update-win test-update-signature
 	./build/roccat_xp_air_test.exe
 	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/glorious_model_i2_test.cpp -o build/glorious_model_i2_test.exe
 	./build/glorious_model_i2_test.exe
+	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/bloody_protocol_test.cpp -o build/bloody_protocol_test.exe
+	./build/bloody_protocol_test.exe
+	$(CXX) $(CXXFLAGS) tests/bloody_driver_test.cpp src/drivers/bloody.cpp -o build/bloody_driver_test.exe
+	./build/bloody_driver_test.exe
 
 test-update-core:
 	@mkdir -p build

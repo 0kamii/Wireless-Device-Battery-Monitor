@@ -89,6 +89,7 @@ std::vector<DeviceStatus> PollAllDevices() {
     PollNinjutso(ctx);
     PollSprime(ctx);
     PollRawm(ctx);
+    PollBloody(ctx);
     PollAkko(ctx);
     PollRongyuan(ctx);
     PollVgnTurbo(ctx);   // VGN Dragonfly Turbo (391D kc2), before the VGN client

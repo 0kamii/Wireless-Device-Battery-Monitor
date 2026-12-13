@@ -35,6 +35,7 @@ DRIVERS := \
     src/drivers/aula_mouse.cpp \
     src/drivers/barracuda_pro.cpp \
     src/drivers/beitong.cpp \
+    src/drivers/bloody.cpp \
     src/drivers/cherry.cpp \
     src/drivers/chimera.cpp \
     src/drivers/coolermaster.cpp \
@@ -166,6 +167,7 @@ endif
 	$(CXX) $(CXXFLAGS) tests/nothing_ear_protocol_test.cpp -o build/linux/nothing_ear_protocol_test && ./build/linux/nothing_ear_protocol_test
 	$(CXX) $(CXXFLAGS) tests/rapoo_protocol_test.cpp -o build/linux/rapoo_protocol_test && ./build/linux/rapoo_protocol_test
 	$(CXX) $(CXXFLAGS) tests/rawm_protocol_test.cpp -o build/linux/rawm_protocol_test && ./build/linux/rawm_protocol_test
+	$(CXX) $(CXXFLAGS) tests/bloody_protocol_test.cpp -o build/linux/bloody_protocol_test && ./build/linux/bloody_protocol_test
 	$(CXX) $(CXXFLAGS) -Isrc tests/xenta_protocol_test.cpp src/drivers/xenta_protocol.cpp -o build/linux/xenta_protocol_test && ./build/linux/xenta_protocol_test
 	$(CXX) $(CXXFLAGS) tests/gamesir_ble_protocol_test.cpp -o build/linux/gamesir_ble_protocol_test && ./build/linux/gamesir_ble_protocol_test
 	$(CXX) $(CXXFLAGS) tests/brands_test.cpp src/brands.cpp -o build/linux/brands_test && ./build/linux/brands_test

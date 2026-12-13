@@ -12,8 +12,6 @@
 #include <map>
 #include <vector>
 
-void PollBloody(PollContext& ctx);
-
 namespace {
 
 struct FakeDevice {
