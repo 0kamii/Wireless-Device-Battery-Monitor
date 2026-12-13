@@ -95,7 +95,7 @@ int main() {
     CHECK(dp.out.size() == 1 && writes == 1);
     if (dp.out.size() == 1) {
         const auto& s = dp.out[0];
-        CHECK(s.name == L"DP-HS-1015" && s.connected && s.percent == 28 && !s.charging);
+        CHECK(s.name == L"Dark Project HS5 V2" && s.connected && s.percent == 28 && !s.charging);
     }
 
     current = "DP-HS-1015 stays listed when the receiver is silent";

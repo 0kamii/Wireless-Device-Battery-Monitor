@@ -66,7 +66,8 @@ void PollMl903Nearlink(PollContext& ctx) {
              })) {
 
             DeviceStatus s;
-            s.key = L"thunderobot:ml903:nearlink:" + Hex4(pid);
+            s.key = pid == 0x0024 ? std::wstring(L"thunderobot:ml903:nearlink")  // keeps saved settings
+                                    : L"thunderobot:ml903:nearlink:" + Hex4(pid);
             s.name = L"Thunderobot ML903";
             s.kind = DeviceKind::Mouse;
             s.via = L"NearLink receiver";

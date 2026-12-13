@@ -65,7 +65,7 @@ void PollHub5565Headsets(PollContext& ctx) {
         }
         DeviceStatus s;
         s.key = m.key;
-        s.name = darkProject ? L"DP-HS-1015" : m.name;
+        s.name = darkProject ? L"Dark Project HS5 V2" : m.name;
         s.kind = DeviceKind::Headset;
         s.via = L"2.4 GHz receiver";
         s.graceSec = 600;
