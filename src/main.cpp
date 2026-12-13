@@ -919,10 +919,17 @@ bool IsStale(const TrayEntry& e) {
            reading_freshness::State::Stale;
 }
 
+int DisplayBatteryPercent(const TrayEntry& e) {
+    if (!e.st.connected) return e.st.showLastBatteryOffline ? e.lastPct : -1;
+    return e.st.percent >= 0 ? e.st.percent : e.lastPct;
+}
+
 std::wstring StatusText(const TrayEntry& e) {
     const auto& s = e.st;
     if (!s.connected) {
         std::wstring off = T(L"off / not connected");
+        if (int last = DisplayBatteryPercent(e); last >= 0)
+            off += L", " + TF(L"{percent}% (last known)", { { L"percent", std::to_wstring(last) } });
         if (e.lastReadingTick) off += L", " + FreshnessText(e);
         return off;
     }
@@ -1429,9 +1436,8 @@ void ApplyEntry(TrayEntry& e) {
         if (e.added) { TrayDelete(e.uid); e.added = false; }
         return;
     }
-    // Never display an old percentage as a live reading for an explicitly offline device.
-    int shown = !s.connected ? -1 : (s.percent >= 0 ? s.percent : e.lastPct);
-    bool dim = ShouldDim(s) || IsStale(e);  // a stale reading is not shown as live (PR #2143)
+    int shown = DisplayBatteryPercent(e);
+    bool dim = (!s.connected && shown >= 0) || ShouldDim(s) || IsStale(e);
     // Fully charged on power: the normal green bar instead of the blue charging one.
     bool charging = s.connected && !s.asleep && s.charging && !s.full && shown < 100;
     Accent accent = AccentFor(s);
@@ -1443,7 +1449,7 @@ void ApplyEntry(TrayEntry& e) {
                        (g_trayDeviceIcons ? L"|g" + std::to_wstring((int)s.kind) + (s.via == L"Bluetooth" ? L"b" : L"") : L"");
     if (sig != e.iconSig || !e.icon) {
         if (e.icon) DestroyIcon(e.icon);
-        e.icon = s.connected ? IconFor(shown, charging, dim, accent,
+        e.icon = (s.connected || shown >= 0) ? IconFor(shown, charging, dim, accent,
                                        g_trayDeviceIcons ? widget::DeviceGlyph(s.kind, s.via == L"Bluetooth") : 0, warn, label)
                              : RenderIcon(L"\u00D7", -1, Foreground(), Foreground(), true);
         e.iconSig = sig;
@@ -1516,9 +1522,10 @@ void UpdateWidget() {
         bool offline = !e->st.connected;
         const device_prefs::Prefs* prefs = device_prefs::Find(e->st.key);
         const bool batteryOnly = prefs && prefs->batteryOnly;
-        it.percent = offline ? -1 : (e->st.percent >= 0 ? e->st.percent : e->lastPct);
-        if (offline) it.text = L"\u00D7";  // clear status, not a stale percentage
-        else if (e->st.percent >= 0) {
+        it.percent = DisplayBatteryPercent(*e);
+        if (offline) {
+            if (it.percent < 0) it.text = L"\u00D7";
+        } else if (e->st.percent >= 0) {
             // Never present a prediction as a live measurement for asleep, charging or full devices.
             if (g_runtimeWidget && g_recordHistory && !batteryOnly && !e->st.asleep &&
                 !e->st.charging && !e->st.full)
@@ -1536,7 +1543,7 @@ void UpdateWidget() {
         }
         it.charging = !offline && !e->st.asleep && e->st.charging;
         it.full = !offline && (e->st.full || (e->st.charging && it.percent >= 100));
-        it.dim = ShouldDim(e->st) || IsStale(*e);
+        it.dim = (offline && it.percent >= 0) || ShouldDim(e->st) || IsStale(*e);
         it.low = !offline && !it.charging && it.percent >= 0 && it.percent <= device_prefs::WarnLevel(e->st.key);
         it.bluetooth = e->st.via == L"Bluetooth";
         it.wirelessLink = !offline && e->st.via.rfind(L"2.4 GHz", 0) == 0;
@@ -1839,7 +1846,13 @@ void OnResults(std::vector<DeviceStatus>& results) {
     g_lastPollTick = tick;
     for (auto& s : results) {
         auto& e = g_entries[s.key];
-        if (!e.uid) e.uid = StableId(s.key);
+        if (!e.uid) {
+            e.uid = StableId(s.key);
+            if (s.showLastBatteryOffline && s.percent < 0 && g_recordHistory && !device_prefs::BatteryOnly(s.key)) {
+                const auto now = static_cast<int64_t>(time(nullptr));
+                e.lastPct = battery_history::GetStore().Summarize(s.key, now - battery_history::kRetentionSeconds, now).last;
+            }
+        }
         const int previousPercent = e.st.connected && !e.st.asleep ? e.st.percent : -1;  // the last fresh reading
         e.st = s;
         if (s.percent >= 0) e.lastPct = s.percent;
