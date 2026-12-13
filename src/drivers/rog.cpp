@@ -269,7 +269,7 @@ void PollAzothDongle(PollContext& ctx, std::vector<std::wstring>& seen) {
     }
 }
 
-// ROG Pelta (0B05:1B84) and ROG Delta II (0B05:1AFA) headsets. Vendor collection FF00:0001 on
+// ROG Pelta (0B05:1B84) and ROG Delta II (0B05:1AFA, 1E6B) headsets. Vendor collection FF00:0001 on
 // interface 3, report id CC, 64 bytes each way.
 //   CC 12 07 -> CC 12 07 00 00 [5] sleep min [6] battery % (FE = unknown) [7] low-battery alert %
 //   CC 12 08 -> CC 12 08 00 00 [5] 1 = charging
@@ -286,6 +286,7 @@ const HeadsetModel kHeadsets[] = {
     { 0x1B82, L"ROG Pelta", 0x1B84, true },
     { 0x1B84, L"ROG Pelta", 0x1B84, false },
     { 0x1AFA, L"ROG Delta II", 0x1AFA, false },
+    { 0x1E6B, L"ROG Delta II", 0x1E6B, false },  // "ROG DELTA II-PBZ (2.4GHz)" dongle
 };
 
 Reply PeltaQuery(HidDev& d, BYTE cmd, std::vector<BYTE>& reply) {
