@@ -428,8 +428,9 @@ DrainRateResult CalculateDrainRate(const std::wstring& deviceKey,
 
     int rateTenths = static_cast<int>(std::round(result.percentPerHour * 10.0));
     int dayTenths = static_cast<int>(std::round(result.percentPerDay * 10.0));
-    result.rateLabel = std::to_wstring(rateTenths / 10) + L"." + std::to_wstring(rateTenths % 10) +
-                       L"%/hr (~" + std::to_wstring(dayTenths / 10) + L"." + std::to_wstring(dayTenths % 10) + L"%/day)";
+    std::wstring hrStr = std::to_wstring(rateTenths / 10) + L"." + std::to_wstring(rateTenths % 10);
+    std::wstring dayStr = std::to_wstring(dayTenths / 10) + L"." + std::to_wstring(dayTenths % 10);
+    result.rateLabel = TF(L"{hr}%/hr (~{day}%/day)", { { L"hr", hrStr }, { L"day", dayStr } });
 
     return result;
 }
@@ -627,7 +628,8 @@ std::vector<DeviceConsumptionEntry> CompareConsumption(
                 e.percentPerHour = 100.0 / full.averageHours;
                 e.percentPerDay = e.percentPerHour * 24.0;
                 int dayTenths = static_cast<int>(std::round(e.percentPerDay * 10.0));
-                e.rateText = L"~" + std::to_wstring(dayTenths / 10) + L"." + std::to_wstring(dayTenths % 10) + L"%/day";
+                std::wstring dayStr = std::to_wstring(dayTenths / 10) + L"." + std::to_wstring(dayTenths % 10);
+                e.rateText = TF(L"~{day}%/day", { { L"day", dayStr } });
                 e.runtimeText = FormatDurationHours(e.estimatedRuntimeHours);
             } else {
                 e.rateText = T(L"Insufficient data");
