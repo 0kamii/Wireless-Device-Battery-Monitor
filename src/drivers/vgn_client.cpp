@@ -62,6 +62,7 @@ size_t BuildRequest(const DeviceEntry& e, uint8_t* out, size_t cap) {
                        ? Vgn::BuildBeiyingFeatureRequest(out, cap, 135)
                        : Vgn::BuildBeiyingOutputRequest(out, cap, 0x4A, 0x01, WireReportId(e));
         case Family::Rongyuan: return Vgn::BuildRongyuanRequest(out, cap, 130);
+        case Family::ByKeyboard: return Vgn::BuildByKeyboardRequest(out, cap, 0x87, WireReportId(e));
     }
     return 0;
 }
@@ -81,6 +82,7 @@ Reading Decode(const DeviceEntry& e, const uint8_t* reply, size_t size) {
                 return e.channel == Channel::Feature ? Vgn::DecodeBeiyingFeature(reply, size, reportId)
                                                      : Vgn::DecodeBeiyingOutput(reply, size, reportId);
             case Family::Rongyuan: return Vgn::DecodeRongyuan(reply, size, reportId);
+            case Family::ByKeyboard: return Vgn::DecodeByKeyboard(reply, size, reportId);
         }
         return Reading{};
     };
@@ -187,6 +189,7 @@ std::wstring KindName(const DeviceEntry& e, const std::wstring& product) {
         case Family::Weisheng:
         case Family::Beiying:
         case Family::Rongyuan:
+        case Family::ByKeyboard:
             return product.empty() ? L"VGN wireless keyboard" : product;
         default:
             return product.empty() ? L"VGN wireless mouse" : product;
@@ -199,6 +202,7 @@ DeviceKind KindOf(const DeviceEntry& e) {
         case Family::Weisheng:
         case Family::Beiying:
         case Family::Rongyuan:
+        case Family::ByKeyboard:
             return DeviceKind::Keyboard;
         default:
             return DeviceKind::Mouse;

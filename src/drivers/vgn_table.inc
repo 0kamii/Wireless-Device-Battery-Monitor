@@ -98,11 +98,15 @@
     { 0x391D, 0x2004, Family::Beiying,   Channel::Feature, 0xFF00, 1  , 9  , false },  // VGN N75 V2
     { 0x391D, 0x2005, Family::Beiying,   Channel::Feature, 0xFF00, 1  , 9  , false },  // VGN V108
     { 0x391D, 0x2006, Family::Beiying,   Channel::Feature, 0xFF00, 1  , 9  , false },  // VGN V108
+    { 0x391D, 0x200B, Family::ByKeyboard, Channel::Output, 0xFF60, 97 , 9  , false },  // VGN V98Pro V4 8K
+    { 0x391D, 0x200C, Family::ByKeyboard, Channel::Output, 0xFF60, 97 , 9  , false },  // VGN V98Pro V4 1K
     { 0x391D, 0x200D, Family::Rongyuan,  Channel::Feature, 0xFFFF, 2  , 0  , false },  // VGN Neon75 Air
     { 0x391D, 0x200F, Family::Rongyuan,  Channel::Feature, 0xFFFF, 2  , 0  , false },  // VGN Neon75 Air
     { 0x391D, 0x2016, Family::Rongyuan,  Channel::Feature, 0xFFFF, 2  , 0  , false },  // VGN Neon75 Turbo
     { 0x391D, 0x2A01, Family::Beiying,   Channel::Output, 0xFF02, 2  , 19 , true  },  // VGN N75 V2
     { 0x391D, 0x2A02, Family::Beiying,   Channel::Output, 0xFF02, 2  , 19 , true  },  // VGN V108
+    { 0x391D, 0x2A03, Family::ByKeyboard, Channel::Output, 0xFF60, 97 , 9  , true  },  // VGN V98Pro V4 8K 2.4G Dongle
+    { 0x391D, 0x2A04, Family::ByKeyboard, Channel::Output, 0xFF60, 97 , 9  , true  },  // VGN V98Pro V4 1K 2.4G Dongle
     { 0x391D, 0x2A05, Family::Rongyuan,  Channel::Feature, 0xFFFF, 2  , 0  , true  },  // VGN Neon75 Air 2.4G
     { 0x391D, 0x2A07, Family::Rongyuan,  Channel::Feature, 0xFFFF, 2  , 0  , true  },  // VGN Neon75 Turbo2.4G
     { 0x9981, 0x6002, Family::King,      Channel::Output, 0xFF10, 16 , 32 , false },  // VGN Dragonfly King

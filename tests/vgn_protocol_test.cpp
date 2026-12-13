@@ -187,6 +187,59 @@ int main() {
         assert(body[0] == 130 && body[7] == (std::uint8_t)((255 - 130) & 0xFF));
     }
 
+    // ---- ByKeyboard (V98Pro V4): 64-byte output/input packet on report id 9 -----------------
+    {
+        std::uint8_t body[64] = {};
+        assert(BuildByKeyboardRequest(body, sizeof(body), 0x87, 9) == 63);
+        assert(body[0] == 0x87 && body[3] == 0x01 && body[62] == 0x6E);
+        assert(BuildByKeyboardRequest(body, 62, 0x87, 9) == 0);
+
+        // Real hardware capture: 09 87 00 00 01 00 02 1E 00 ... 4E -> 30%, not charging.
+        std::vector<std::uint8_t> reply(64, 0);
+        reply[0] = 0x09;
+        reply[1] = 0x87;
+        reply[4] = 0x01;
+        reply[6] = 0x02;
+        reply[7] = 30;
+        reply[8] = 0x00;
+        reply[63] = 0x4E;
+        Reading r = DecodeByKeyboard(reply.data(), reply.size(), 9);
+        assert(r.answered && r.percent == 30 && !r.charging);
+
+        // Charging flag sits in the high nibble of payload byte 7 (reply[8]).
+        reply[8] = 0x10;
+        reply[63] = (std::uint8_t)((0x4E - 0x10) & 0xFF);
+        Reading rc = DecodeByKeyboard(reply.data(), reply.size(), 9);
+        assert(rc.answered && rc.percent == 30 && rc.charging);
+
+        // Bad checksum must be rejected.
+        reply[63] ^= 0x01;
+        assert(!DecodeByKeyboard(reply.data(), reply.size(), 9).answered);
+        reply[63] ^= 0x01;
+
+        // Out-of-range battery level must be rejected.
+        reply[7] = 101;
+        unsigned sum = 0;
+        for (int i = 0; i < 63; i++) sum += reply[i];
+        reply[63] = (std::uint8_t)((255 - (sum & 0xFF)) & 0xFF);
+        assert(!DecodeByKeyboard(reply.data(), reply.size(), 9).answered);
+
+        // Too short payload length (< 2) or wrong command must be rejected.
+        reply[7] = 50;
+        reply[6] = 1;
+        sum = 0;
+        for (int i = 0; i < 63; i++) sum += reply[i];
+        reply[63] = (std::uint8_t)((255 - (sum & 0xFF)) & 0xFF);
+        assert(!DecodeByKeyboard(reply.data(), reply.size(), 9).answered);
+
+        reply[6] = 2;
+        reply[1] = 0x84;
+        sum = 0;
+        for (int i = 0; i < 63; i++) sum += reply[i];
+        reply[63] = (std::uint8_t)((255 - (sum & 0xFF)) & 0xFF);
+        assert(!DecodeByKeyboard(reply.data(), reply.size(), 9).answered);
+    }
+
     // ---- Device table --------------------------------------------------------------------
     {
         assert(Find(0x3554, 0xFB3D) != nullptr);                    // Y2 Ultra, Da
@@ -202,6 +255,9 @@ int main() {
         assert(Find(0xA8A4, 0x2355)->family == Family::Tjx);        // N87
         assert(Find(0x258A, 0x024E)->channel == Channel::Feature);  // V98Pro V3 wired
         assert(Find(0x258A, 0x024F)->channel == Channel::Output);   // V98Pro V3 dongle
+        assert(Find(0x391D, 0x200B)->family == Family::ByKeyboard); // V98Pro V4 8K wired
+        assert(Find(0x391D, 0x2A03)->family == Family::ByKeyboard); // V98Pro V4 8K dongle
+        assert(Find(0x391D, 0x2A03)->receiver);
         assert(Find(0x1CA6, 0x0104) == nullptr);                    // Neon75: SDK family, not mapped
     }
 

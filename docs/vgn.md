@@ -73,15 +73,17 @@ mouse (`RyMsServe`) reads `result[2]`. Mixing them shifts the level by one byte.
 | `Weisheng` | S99, V98Pro/V2, S87 (4 ids) | output report 4, `00 00 1A 06` | +8 |
 | `Beiying` | V98Pro V3/V4, V87 V2, N75 V2, V108, VXE V87pro (14 ids) | feature 520 B or output 19 B | +8 / +4 |
 | `Rongyuan` | Neon75, Neon75 Air/He/Turbo/Extreme, Neon68 Extreme (11 ids) | feature 64 B, `130` | +1 |
+| `ByKeyboard` | V98Pro V4 8K/1K (4 ids) | output report 9, `87 00 00 01` | +6, flags at +7 |
 
 All offsets are relative to the reply **after** the report id is stripped.
 
 ## Not implemented
 
-* The Sparklink families (`flash75`, `flashextreme`, `bykeyboard`: Flash75, Neon75 Extreme,
-  V98Pro V4, V87Pro V2, V108Pro). Their client code is a bundled vendor SDK that wraps the same
-  reports in a "service" layer; the battery call is `getBatteryStatus()` with the frame layout
-  inside the bundle. Adding them means reverse-engineering that SDK — worth a separate PR.
+* The remaining Sparklink families (`flash75`, `flashextreme`, `bykeyboard` except V98Pro V4:
+  Flash75, Neon75 Extreme, V87Pro V2, V108Pro). Their client code is a bundled vendor SDK that
+  wraps the same reports in a "service" layer; the battery call is `getBatteryStatus()` with the
+  frame layout inside the bundle. Adding the rest means mapping their collection/PID entries —
+  worth a separate PR.
 * The bytech family (`vgn-byMs`: F1 V2 SE+/Pro+, M3 SE+, Dragonfly 3 Plus) uses a 4-byte header
   frame (`66`, seq, len, total) and `command 130, sub 15`. The frame is documented in the notes at
   `docs/13_第三方集成指南.md` in the reverse-engineering repo; the reply parser was not finished

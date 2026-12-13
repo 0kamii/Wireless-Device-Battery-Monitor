@@ -27,6 +27,7 @@ enum class Family {
     Weisheng,    // weisheng: S99, V98Pro/V2, S87
     Beiying,     // beiying: V98Pro V3/V4, V87 V2, N75 V2, V108, VXE V87pro
     Rongyuan,    // rongyuan: Neon75 / Air / He / Turbo / Extreme, Neon68 Extreme
+    ByKeyboard,  // bykeyboard: V98Pro V4 8K / 1K
 };
 
 enum class Channel {
@@ -70,6 +71,7 @@ size_t BuildWeishengRequest(uint8_t* out, size_t cap, uint8_t cmd);
 size_t BuildBeiyingFeatureRequest(uint8_t* out, size_t cap, uint8_t cmd);
 size_t BuildBeiyingOutputRequest(uint8_t* out, size_t cap, uint8_t cmd, uint8_t sub, uint8_t reportId);
 size_t BuildRongyuanRequest(uint8_t* out, size_t cap, uint8_t cmd);
+size_t BuildByKeyboardRequest(uint8_t* out, size_t cap, uint8_t cmd, uint8_t reportId);
 
 // ---- replies --------------------------------------------------------------------------------
 // `reply`/`size` is what HidDev::Read or GetFeature returned.
@@ -83,5 +85,6 @@ Reading DecodeWeisheng(const uint8_t* reply, size_t size, uint8_t reportId);
 Reading DecodeBeiyingFeature(const uint8_t* reply, size_t size, uint8_t reportId);
 Reading DecodeBeiyingOutput(const uint8_t* reply, size_t size, uint8_t reportId);
 Reading DecodeRongyuan(const uint8_t* reply, size_t size, uint8_t reportId);
+Reading DecodeByKeyboard(const uint8_t* reply, size_t size, uint8_t reportId);
 
 }  // namespace Vgn

@@ -22,7 +22,7 @@
 namespace Vgn {
 
 static const wchar_t* const kFamilyKeys[] = {
-    L"da", L"king", L"kc2", L"ldms", L"yongjiaxin", L"tjx", L"weisheng", L"beiying", L"rongyuan",
+    L"da", L"king", L"kc2", L"ldms", L"yongjiaxin", L"tjx", L"weisheng", L"beiying", L"rongyuan", L"bykeyboard",
 };
 
 const wchar_t* FamilyKey(Family f) {
@@ -177,6 +177,19 @@ size_t BuildRongyuanRequest(uint8_t* out, size_t cap, uint8_t cmd) {
     out[0] = cmd;  // 130 = GetBatterLevel
     out[7] = RongyuanChecksum(out);
     return 64;
+}
+
+size_t BuildByKeyboardRequest(uint8_t* out, size_t cap, uint8_t cmd, uint8_t reportId) {
+    // 63-byte packet (64 bytes on wire with reportId):
+    // [cmd][param=0][0][total=1][current=0][len=0][0...][checksum]
+    if (!out || cap < 63) return 0;
+    memset(out, 0, 63);
+    out[0] = cmd;  // 0x87 (135) = getBatteryStatus
+    out[3] = 0x01;
+    unsigned sum = reportId;
+    for (int i = 0; i < 62; i++) sum += out[i];
+    out[62] = (uint8_t)((255 - (sum & 0xFF)) & 0xFF);
+    return 63;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -346,6 +359,23 @@ Reading DecodeRongyuan(const uint8_t* reply, size_t size, uint8_t reportId) {
         r.percent = d[0];
         return r;
     }
+    return r;
+}
+
+Reading DecodeByKeyboard(const uint8_t* reply, size_t size, uint8_t reportId) {
+    Reading r;
+    size_t off = SkipReportId(reply, size, reportId);
+    if (!reply || size < off + 63) return r;
+    const uint8_t* d = reply + off;
+    if (d[0] != 0x87 || d[1] != 0x00 || d[3] != 0x01 || d[4] != 0x00 || d[5] < 2) return r;
+    unsigned sum = reportId;
+    for (int i = 0; i < 62; i++) sum += d[i];
+    if (d[62] != (uint8_t)((255 - (sum & 0xFF)) & 0xFF)) return r;
+    int level = d[6];
+    if (!Plausible(level)) return r;
+    r.answered = true;
+    r.percent = level;
+    r.charging = ((d[7] & 0xF0) >> 4) != 0;
     return r;
 }
 

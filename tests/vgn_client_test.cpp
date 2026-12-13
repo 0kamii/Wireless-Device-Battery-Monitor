@@ -7,6 +7,7 @@
 
 namespace {
 std::map<std::wstring, std::vector<std::vector<BYTE>>> reports;
+std::vector<BYTE> lastWrite;
 int opens = 0;
 
 // One collection of a VGN device. `feature` selects the channel: the wired keyboards answer
@@ -39,7 +40,10 @@ bool HidDev::Open(const HidColl& c) {
 }
 bool HidDev::OpenFeatureOnly(const HidColl& c) { return Open(c); }
 void HidDev::Close() { h_ = INVALID_HANDLE_VALUE; }
-bool HidDev::Write(const std::vector<BYTE>&, int) { return true; }
+bool HidDev::Write(const std::vector<BYTE>& data, int) {
+    lastWrite = data;
+    return true;
+}
 void HidDev::Flush() {}
 bool HidDev::SetFeature(const std::vector<BYTE>&) { return true; }
 bool HidDev::GetFeature(BYTE, std::vector<BYTE>& out) {
@@ -95,11 +99,11 @@ int main() {
         assert(ctx.out.empty() && ctx.claimed.empty());
     }
 
-    // ---- S99 dongle: the right collection is used even when the keyboard one comes first -----
+    // ---- S87 dongle (Weisheng): the right collection is used even when the keyboard one comes first -----
     {
         PollContext ctx;
-        ctx.colls = { Collection(0x320F, 0x5088, L"kbd-collection", 0x0001, 6, 64, false),
-                      Collection(0x320F, 0x5088, L"vendor", 0xFF1C, 146, 64, false) };
+        ctx.colls = { Collection(0x373B, 0x1029, L"kbd-collection", 0x0001, 6, 64, false),
+                      Collection(0x373B, 0x1029, L"vendor", 0xFF1C, 146, 64, false) };
         std::vector<BYTE> reply(64, 0);
         reply[0] = 0x04;  // report id
         reply[3] = 0x1A;  // GetBatterLevel echoes at +2
@@ -112,10 +116,10 @@ int main() {
         assert(ctx.out[0].kind == DeviceKind::Keyboard);
     }
 
-    // ---- A sleeping S99 answers 0xFF: not reported, not claimed -----------------------------
+    // ---- A sleeping Weisheng keyboard answers 0xFF: not reported, not claimed -----------------
     {
         PollContext ctx;
-        ctx.colls = { Collection(0x320F, 0x5088, L"asleep", 0xFF1C, 146, 64, false) };
+        ctx.colls = { Collection(0x373B, 0x1029, L"asleep", 0xFF1C, 146, 64, false) };
         std::vector<BYTE> asleep = { 0x04, 0x00, 0x00, 0xFF, 0x06, 0x00, 0x00, 0x00, 0x00 };
         asleep.resize(64, 0);
         reports = { { L"asleep", { asleep } } };
@@ -150,6 +154,37 @@ int main() {
         PollVgnClient(ctx);
         assert(ctx.out.size() == 1 && ctx.out[0].percent == 39);
         assert(ctx.out[0].via == L"USB");
+    }
+
+    // ---- V98Pro V4 8K 2.4G dongle (ByKeyboard) ---------------------------------------------
+    {
+        PollContext ctx;
+        ctx.colls = { Collection(0x391D, 0x2A03, L"v98v4-kbd", 0x0001, 6, 21, false),
+                      Collection(0x391D, 0x2A03, L"v98v4-vendor", 0xFF60, 97, 64, false) };
+        std::vector<BYTE> reply(64, 0);
+        reply[0] = 0x09;  // report id
+        reply[1] = 0x87;  // getBatteryStatus
+        reply[4] = 0x01;  // total packets
+        reply[6] = 0x02;  // payload len
+        reply[7] = 30;    // level
+        reply[8] = 0x00;  // charging flags
+        reply[63] = 0x4E;
+        reports = { { L"v98v4-vendor", { reply } } };
+        lastWrite.clear();
+        PollVgnClient(ctx);
+        assert(lastWrite.size() == 64 && lastWrite[0] == 0x09 && lastWrite[1] == 0x87 && lastWrite[63] == 0x6E);
+        assert(ctx.out.size() == 1);
+        assert(ctx.out[0].percent == 30 && !ctx.out[0].charging);
+        assert(ctx.out[0].kind == DeviceKind::Keyboard);
+        assert(ctx.out[0].via == L"2.4 GHz receiver");
+        assert(ctx.IsClaimed(0x391D, 0x2A03));
+
+        // Silent dongle must not be reported or claimed.
+        PollContext silentCtx;
+        silentCtx.colls = { Collection(0x391D, 0x2A03, L"v98v4-silent", 0xFF60, 97, 64, false) };
+        reports.clear();
+        PollVgnClient(silentCtx);
+        assert(silentCtx.out.empty() && silentCtx.claimed.empty());
     }
 
     // ---- Unlisted product id of a known vendor: ignored --------------------------------
