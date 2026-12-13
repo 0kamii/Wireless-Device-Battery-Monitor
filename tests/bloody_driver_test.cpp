@@ -370,6 +370,22 @@ int main() {
         assert(ctx.out.size() == 1 && ctx.out[0].percent == 60 && !ctx.out[0].charging);
     }
 
+    // 12. Linux hidraw descriptor layout: unnumbered FF02:0001 reports inLen == 64 instead of Windows' 65.
+    Reset();
+    {
+        FakeDevice f;
+        f.firmwareReply = FwReply(0x01, 0x01);
+        f.notifyBurst = { NotifyPkt(0x56, 75, 0), NotifyPkt(0x58, 0), EndBurstPkt() };
+        fakes[0x3031] = f;
+        PollContext ctx;
+        ctx.colls = {
+            NotifyColl(0x1956, 0x3031),
+            CmdColl(0x1956, 0x3031, Bloody::kCmdPage, Bloody::kCmdUsage, Bloody::kCmdFeatLen, 64),
+        };
+        PollBloody(ctx);
+        assert(ctx.out.size() == 1 && ctx.out[0].name == L"Bloody R72 Ultra" && ctx.out[0].percent == 75);
+    }
+
     std::puts("Bloody driver tests passed (receiver, sleep, silent, cable, dedup, dock, sentinel, fallback, strict, timeout)");
     return 0;
 }

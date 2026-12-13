@@ -14,8 +14,10 @@
 namespace {
 
 bool IsCmdColl(const HidColl& c) {
+    // Windows HIDP_CAPS counts a leading 0x00 report ID byte (65); Linux hidraw omits it (64).
     return c.page() == Bloody::kCmdPage && c.usage() == Bloody::kCmdUsage &&
-           c.featLen() == Bloody::kCmdFeatLen && c.inLen() == Bloody::kCmdInLen;
+           c.featLen() == Bloody::kCmdFeatLen &&
+           (c.inLen() == Bloody::kCmdInLen || c.inLen() == Bloody::kCmdInLen - 1);
 }
 
 bool IsNotifyColl(const HidColl& c) {
