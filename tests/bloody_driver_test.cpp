@@ -352,6 +352,24 @@ int main() {
         assert(ctx.out.size() == 1 && ctx.out[0].percent == 42);
     }
 
+    // 11. Leading 0x55 0xBB keepalive before 0x56 (observed live on 1956:3031) must not abort before battery arrives.
+    Reset();
+    {
+        FakeDevice f;
+        f.firmwareReply = FwReply(0x01, 0x01);
+        f.notifyBurst = {
+            EndBurstPkt(),
+            NotifyPkt(0x56, 60, 0),
+            NotifyPkt(0x58, 0),
+            EndBurstPkt(),
+        };
+        fakes[0x3031] = f;
+        PollContext ctx;
+        ctx.colls = { NotifyColl(0x1956, 0x3031), CmdColl(0x1956, 0x3031) };
+        PollBloody(ctx);
+        assert(ctx.out.size() == 1 && ctx.out[0].percent == 60 && !ctx.out[0].charging);
+    }
+
     std::puts("Bloody driver tests passed (receiver, sleep, silent, cable, dedup, dock, sentinel, fallback, strict, timeout)");
     return 0;
 }

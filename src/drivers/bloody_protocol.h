@@ -49,9 +49,10 @@ struct FirmwareInfo {
 
 struct NotifyState {
     int percent = -1;       // 0..100 when valid; -1 when unknown/0xFF
+    bool sawBattery = false;    // 0x56 battery notification seen in this burst
     bool charging = false;  // cable / USB charging flag (0x56 byte 3)
     bool dockCharging = false;  // charging dock node active (0x58 byte 2)
-    bool done = false;      // end-of-burst sentinel (0x55 0xBB) seen
+    bool done = false;      // trailing end-of-burst sentinel (0x55 0xBB) seen after 0x56
 };
 
 inline constexpr std::uint16_t kReceiverPids[] = {
@@ -138,13 +139,14 @@ inline bool ParseFirmwareReply(const std::vector<std::uint8_t>& r, FirmwareInfo&
 inline void ApplyNotifyReport(const std::vector<std::uint8_t>& r, NotifyState& state) {
     if (r.size() < 3 || r[0] != kNotifyReportId) return;
     if (r[1] == 0x56 && r.size() >= 4) {
+        state.sawBattery = true;
         if (r[2] <= 100) {
             state.percent = r[2];
             state.charging = (r[3] != 0);
         }
     } else if (r[1] == 0x58) {
         state.dockCharging = (r[2] != 0);
-    } else if (r[1] == 0x55 && r[2] == 0xBB) {
+    } else if (r[1] == 0x55 && r[2] == 0xBB && state.sawBattery) {
         state.done = true;
     }
 }

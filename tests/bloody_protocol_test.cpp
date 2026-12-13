@@ -109,6 +109,15 @@ int main() {
         assert(!s.dockCharging && !s.done);
         ApplyNotifyReport({ 0x06, 0x55, 0xBB, 0x66, 0xCC, 0x77, 0xDD, 0x88 }, s);
         assert(s.done);
+
+        // Leading 0x55 0xBB keepalive arriving BEFORE 0x56 (observed live on 1956:3031) must NOT end burst early.
+        NotifyState lead;
+        ApplyNotifyReport({ 0x06, 0x55, 0xBB, 0x66, 0xCC, 0x77, 0xDD, 0x88 }, lead);
+        assert(!lead.done && lead.percent == -1);
+        ApplyNotifyReport({ 0x06, 0x56, 0x3C, 0x00, 0x00, 0x00, 0x00, 0x00 }, lead);
+        assert(lead.percent == 60 && !lead.done);
+        ApplyNotifyReport({ 0x06, 0x55, 0xBB, 0x66, 0xCC, 0x77, 0xDD, 0x88 }, lead);
+        assert(lead.done);
     }
 
     // 6. Charging, dock charging, unknown sentinel (0xFF), and invalid percentages.
