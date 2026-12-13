@@ -8,10 +8,14 @@
 namespace {
 constexpr USHORT kVid = 0x3057;
 constexpr USHORT kReceiver = 0x1002;
+constexpr USHORT kReceiver4K = 0x2001;
 constexpr USHORT kReceiver8K = 0x2002;
 constexpr USHORT kCable = 0x1011;
 
-bool Supported(USHORT pid) { return pid == kReceiver || pid == kReceiver8K || pid == kCable; }
+bool IsCable(USHORT pid) { return pid == kCable || pid == 0x1013 || pid == 0x1014 || pid == 0x1015; }
+bool Supported(USHORT pid) {
+    return pid == kReceiver || pid == kReceiver4K || pid == kReceiver8K || IsCable(pid);
+}
 
 bool Query(HidDev& d, BYTE command, BYTE& value) {
     std::vector<BYTE> request(64, 0);
@@ -70,7 +74,7 @@ void PollVaxee(PollContext& ctx) {
                      : pid == kReceiver8K ? L"VAXEE 8K Wireless"
                                           : L"VAXEE wireless mouse";
             s.kind = DeviceKind::Mouse;
-            s.via = pid == kCable ? L"USB cable" : L"2.4 GHz receiver";
+            s.via = IsCable(pid) ? L"USB cable" : L"2.4 GHz receiver";
             s.percent = battery * 5;
             s.graceSec = 1800;
             BYTE charging = 0;
