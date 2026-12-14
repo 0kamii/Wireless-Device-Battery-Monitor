@@ -25,6 +25,8 @@ int main() {
     Expect(L"razer:00b7", L"Razer DeathAdder V3 Pro", 0x1532, K::Mouse, Accent::Razer);
     Expect(L"blackshark:0001", L"BlackShark V2 Pro", 0, K::Headset, Accent::Razer);
     Expect(L"logi:4099", L"G502 X PLUS", 0x046D, K::Mouse, Accent::Logitech);
+    Expect(L"logi-centurion:0B21", L"Logitech G325 LIGHTSPEED", 0x046D, K::Headset, Accent::Logitech);
+    Expect(L"logi-centurion:0B21", L"My Headset", 0, K::Headset, Accent::Logitech);
     Expect(L"steelseries:12e0", L"Arctis Nova 7", 0, K::Headset, Accent::SteelSeries);
     Expect(L"corsair:0a6b", L"HS80 RGB Wireless", 0, K::Headset, Accent::Corsair);
     Expect(L"hyperx:1718", L"Cloud II Wireless", 0, K::Headset, Accent::HyperX);
