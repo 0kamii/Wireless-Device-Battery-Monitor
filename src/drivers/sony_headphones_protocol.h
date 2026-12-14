@@ -14,10 +14,13 @@
 //   11 01 <left> <left charging> <right> <right charging>      earbuds (0 = earbud not connected)
 //   11 0A <level> <charging>                                   case
 // Protocol v2 (WF-C510, WF-1000XM4/XM5, LinkBuds, WH-1000XM5 ...; the protocol info reply has an
-// 8-byte payload instead of 4): request 22 <type>, reply 23 <type> ..., same layouts as above,
-// with type 00 = headphones, 01 or 09 = left + right earbuds, 0A = case.
-// Source: Gadgetbridge (devices/sony/headphones: Message.java, MessageType.java,
-// protocol/impl/v1/SonyProtocolImplV1.java, PayloadTypeV1.java, BatteryType.java).
+// 8-byte payload instead of 4):
+//   06 00         Table-1 supported functions -> 07 00 <n> (<funcType> <priority>) * n
+//                 battery functions: 20/28 = single (00/08), 21/29 = dual (01/09), 22/2A = case (02/0A)
+//   22 <type>     battery level -> 23 <type> ..., same layouts as above (types 08/09/0A append threshold bytes)
+// Sources: Gadgetbridge (devices/sony/headphones: Message.java, MessageType.java,
+// protocol/impl/v1/SonyProtocolImplV1.java, protocol/impl/v2/SonyProtocolImplV2.java, BatteryType.java)
+// and MDR v2 Table-1 specification (sonymdr_open connect_common_power.md).
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -27,7 +30,10 @@ namespace SonyMdr {
 constexpr std::uint8_t kStart = 0x3E, kEnd = 0x3C, kEscape = 0x3D;
 constexpr std::uint8_t kTypeAck = 0x01, kTypeCommand = 0x0C;
 constexpr std::uint8_t kBatterySingle = 0x00, kBatteryDual = 0x01, kBatteryCase = 0x0A;
-constexpr std::uint8_t kBatteryDualV2 = 0x09;  // v2 only (older v2 models); 0x01 is also dual in v2
+constexpr std::uint8_t kBatteryCasePlain = 0x02;  // v2 CRADLE_BATTERY (without threshold)
+constexpr std::uint8_t kBatterySingleV2 = 0x08;   // v2 BATTERY_WITH_THRESHOLD
+constexpr std::uint8_t kBatteryDualV2 = 0x09;     // v2 LR_BATTERY_WITH_THRESHOLD; 0x01 is LEFT_RIGHT_BATTERY
+constexpr std::uint8_t kSupportFuncRequest = 0x06, kSupportFuncReply = 0x07;
 constexpr std::uint8_t kBatteryRequestV1 = 0x10, kBatteryReplyV1 = 0x11;
 constexpr std::uint8_t kBatteryRequestV2 = 0x22, kBatteryReplyV2 = 0x23;
 
@@ -108,6 +114,38 @@ struct Battery {
     bool dual = false;
 };
 
+struct BatteryCaps {
+    bool known = false;  // true when RET_SUPPORT_FUNCTION listed a battery function
+    bool hasSingle = false;
+    std::uint8_t singleType = kBatterySingle;
+    bool hasDual = false;
+    std::uint8_t dualType = kBatteryDual;
+    bool hasCase = false;
+    std::uint8_t caseType = kBatteryCase;
+};
+
+// Parses v2 Table-1 RET_SUPPORT_FUNCTION: [0x07, 0x00, n, (funcType, priority) * n].
+// Determines whether the device reports single headphones battery or dual (L/R) earbuds + case.
+inline bool ParseSupportFunctions(const std::vector<std::uint8_t>& p, BatteryCaps& caps) {
+    if (p.size() < 3 || p[0] != kSupportFuncReply || p[1] != 0x00) return false;
+    const std::size_t n = p[2];
+    if (p.size() < 3 + 2 * n) return false;
+    caps = BatteryCaps{};
+    for (std::size_t i = 0; i < n; i++) {
+        switch (p[3 + 2 * i]) {
+            case 0x20: caps.hasSingle = true; caps.singleType = kBatterySingle; break;
+            case 0x28: caps.hasSingle = true; caps.singleType = kBatterySingleV2; break;
+            case 0x21: caps.hasDual = true; caps.dualType = kBatteryDual; break;
+            case 0x29: caps.hasDual = true; caps.dualType = kBatteryDualV2; break;
+            case 0x22: caps.hasCase = true; caps.caseType = kBatteryCasePlain; break;
+            case 0x2A: caps.hasCase = true; caps.caseType = kBatteryCase; break;
+            default: break;
+        }
+    }
+    caps.known = caps.hasSingle || caps.hasDual;
+    return true;
+}
+
 inline int Level(std::uint8_t v) { return v <= 100 ? v : -1; }
 
 // Applies a battery reply (payload starting with 0x11, or 0x23 / 0x25 in protocol v2) to `b`.
@@ -115,14 +153,11 @@ inline int Level(std::uint8_t v) { return v <= 100 ? v : -1; }
 inline bool ParseBattery(const std::vector<std::uint8_t>& p, Battery& b) {
     if (p.size() < 4) return false;
     if (p[0] == kBatteryReplyV2 || p[0] == 0x25) {
-        if (p[1] == kBatteryDualV2) {  // same layout as v1 dual
-            std::vector<std::uint8_t> q(p);
-            q[0] = kBatteryReplyV1;
-            q[1] = kBatteryDual;
-            return ParseBattery(q, b);
-        }
         std::vector<std::uint8_t> q(p);
         q[0] = kBatteryReplyV1;
+        if (q[1] == kBatterySingleV2) q[1] = kBatterySingle;
+        else if (q[1] == kBatteryDualV2) q[1] = kBatteryDual;
+        else if (q[1] == kBatteryCasePlain) q[1] = kBatteryCase;
         return ParseBattery(q, b);
     }
     if (p[0] != kBatteryReplyV1) return false;

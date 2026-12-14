@@ -121,7 +121,9 @@ public:
     explicit Session(SOCKET s) : s_(s), deadline_(GetTickCount64() + 4000) {}
 
     // Sends a command and waits for the reply whose first byte is `replyId` (or the time limit).
-    bool Ask(const std::vector<std::uint8_t>& payload, std::uint8_t replyId, int timeoutMs, SonyMdr::Message& reply) {
+    // When `matchSubType` is true and `payload` has a sub-type byte at [1], requires `reply[1] == payload[1]`.
+    bool Ask(const std::vector<std::uint8_t>& payload, std::uint8_t replyId, int timeoutMs, SonyMdr::Message& reply,
+             bool matchSubType = false) {
         if (!SendAll(s_, SonyMdr::Encode(SonyMdr::kTypeCommand, seq_, payload))) return false;
         ULONGLONG until = GetTickCount64() + (ULONGLONG)timeoutMs;
         if (until > deadline_) until = deadline_;
@@ -133,7 +135,8 @@ public:
             }
             if (m.type != SonyMdr::kTypeCommand) continue;
             SendAll(s_, SonyMdr::Encode(SonyMdr::kTypeAck, (std::uint8_t)(1 - m.seq), {}));
-            if (!m.payload.empty() && m.payload[0] == replyId) {
+            if (!m.payload.empty() && m.payload[0] == replyId &&
+                (!matchSubType || payload.size() < 2 || (m.payload.size() >= 2 && m.payload[1] == payload[1]))) {
                 reply = m;
                 return true;
             }
@@ -160,7 +163,7 @@ private:
     std::vector<std::uint8_t> buf_;
 };
 
-bool ReadBattery(ULONGLONG addr, const GUID& service, SonyMdr::Battery& b) {
+bool ReadBattery(ULONGLONG addr, const GUID& service, bool preferSingle, SonyMdr::Battery& b) {
     SOCKET s = socket(AF_BTH, SOCK_STREAM, BTHPROTO_RFCOMM);
     if (s == INVALID_SOCKET) return false;
     u_long nonBlocking = 1;
@@ -179,20 +182,48 @@ bool ReadBattery(ULONGLONG addr, const GUID& service, SonyMdr::Battery& b) {
         bool v2 = ses.Ask({ 0x00, 0x00 }, 0x01, 1200, m) && m.payload.size() >= 8;
         std::uint8_t req = v2 ? SonyMdr::kBatteryRequestV2 : SonyMdr::kBatteryRequestV1;
         std::uint8_t rep = v2 ? SonyMdr::kBatteryReplyV2 : SonyMdr::kBatteryReplyV1;
-        auto dual = [&](std::uint8_t type) {
-            if (!ses.Ask({ req, type }, rep, 1200, m) || !SonyMdr::ParseBattery(m.payload, b) || !b.dual) return false;
-            if (ses.Ask({ req, SonyMdr::kBatteryCase }, rep, 800, m)) SonyMdr::ParseBattery(m.payload, b);
-            return b.level >= 0;
+        auto single = [&](std::uint8_t type) {
+            SonyMdr::Battery tmp;
+            if (!ses.Ask({ req, type }, rep, 1200, m, true) || !SonyMdr::ParseBattery(m.payload, tmp) || tmp.dual)
+                return false;
+            b = tmp;
+            return true;
+        };
+        auto dual = [&](std::uint8_t type, std::uint8_t caseType) {
+            SonyMdr::Battery tmp;
+            if (!ses.Ask({ req, type }, rep, 1200, m, true) || !SonyMdr::ParseBattery(m.payload, tmp) || !tmp.dual)
+                return false;
+            if (caseType != 0xFF && ses.Ask({ req, caseType }, rep, 800, m, true)) SonyMdr::ParseBattery(m.payload, tmp);
+            if (tmp.level < 0) return false;
+            b = tmp;
+            return true;
         };
         if (v2) {
-            // Earbuds first: v2 earbuds may also answer the single-battery request, with one value only.
-            ok = dual(SonyMdr::kBatteryDual) || dual(SonyMdr::kBatteryDualV2) ||
-                 (ses.Ask({ req, SonyMdr::kBatterySingle }, rep, 1200, m) && SonyMdr::ParseBattery(m.payload, b));
-        } else if (ses.Ask({ req, SonyMdr::kBatterySingle }, rep, 1200, m) && SonyMdr::ParseBattery(m.payload, b) &&
-                   !b.dual) {
+            // Query Table-1 supported functions so single-battery over-ear headphones (e.g. WH-1000XM5)
+            // are never probed with dual-earbud requests (0x01/0x09), which can return bogus bytes.
+            SonyMdr::BatteryCaps caps;
+            if (ses.Ask({ SonyMdr::kSupportFuncRequest, 0x00 }, SonyMdr::kSupportFuncReply, 1200, m, true))
+                SonyMdr::ParseSupportFunctions(m.payload, caps);
+            if (caps.known) {
+                if (caps.hasDual) {
+                    ok = dual(caps.dualType, caps.hasCase ? caps.caseType : 0xFF);
+                } else if (caps.hasSingle) {
+                    ok = single(caps.singleType) ||
+                         (caps.singleType != SonyMdr::kBatterySingle && single(SonyMdr::kBatterySingle));
+                }
+            } else if (preferSingle) {
+                ok = single(SonyMdr::kBatterySingle) || single(SonyMdr::kBatterySingleV2) ||
+                     dual(SonyMdr::kBatteryDual, SonyMdr::kBatteryCase) ||
+                     dual(SonyMdr::kBatteryDualV2, SonyMdr::kBatteryCase);
+            } else {
+                ok = dual(SonyMdr::kBatteryDual, SonyMdr::kBatteryCase) ||
+                     dual(SonyMdr::kBatteryDualV2, SonyMdr::kBatteryCase) ||
+                     single(SonyMdr::kBatterySingle) || single(SonyMdr::kBatterySingleV2);
+            }
+        } else if (single(SonyMdr::kBatterySingle)) {
             ok = true;
         } else {
-            ok = dual(SonyMdr::kBatteryDual);
+            ok = dual(SonyMdr::kBatteryDual, SonyMdr::kBatteryCase);
         }
     }
     closesocket(s);
@@ -217,7 +248,10 @@ void PollSonyHeadphones(PollContext& ctx) {
             continue;
         }
         SonyMdr::Battery b;
-        if (!ReadBattery(h.addr, kMdrV1, b) && !ReadBattery(h.addr, kMdrV2, b)) {
+        std::wstring upperName = Upper(h.name.c_str());
+        bool preferSingle = upperName.find(L"WH-") != std::wstring::npos ||
+                            upperName.find(L"ULT") != std::wstring::npos;
+        if (!ReadBattery(h.addr, kMdrV1, preferSingle, b) && !ReadBattery(h.addr, kMdrV2, preferSingle, b)) {
             gate.Failed(h.addr, now);
             continue;
         }
