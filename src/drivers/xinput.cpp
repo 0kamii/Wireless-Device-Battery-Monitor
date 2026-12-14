@@ -184,6 +184,12 @@ void PollXInput(PollContext& ctx) {
     // plugged in, so skip headsets when every precisely shown controller is third-party.
     bool skipHeadset = precise > 0 && thirdParty == precise;
 
+    // An 8BitDo Ultimate 2C (2DC8:310A) connected by cable reports as wired, so the queries below
+    // add nothing for it and the user sees no entry at all. Note it once as unsupported (menu only),
+    // pointing at Bluetooth, the only mode that reads its real battery level. On the 2.4 GHz dongle
+    // the XInput fallback below still shows its coarse level as text, so no note is added there.
+    bool seen2C = false;
+
     const XInputApi& api = LoadXInput();
     if (!api.battery || !api.state) return;
     auto query = [&](DWORD user, BYTE type, XINPUT_BATTERY_INFORMATION& bi) {
@@ -205,6 +211,16 @@ void PollXInput(PollContext& ctx) {
         const bool coarseOnly = knownPad && !coarse_level::WgiHasRealBattery(cx.vid, cx.pid);
         XINPUT_BATTERY_INFORMATION pad{};
         const bool hasPad = query(user, BATTERY_DEVTYPE_GAMEPAD, pad);
+        if (knownPad && cx.vid == 0x2DC8 && cx.pid == 0x310A && !hasPad && !seen2C) {
+            DeviceStatus s;
+            s.key = L"unsupported:2DC8:310A";
+            s.name = L"8BitDo Ultimate 2C (battery info only via Bluetooth)";
+            s.kind = DeviceKind::Gamepad;
+            s.via = L"2.4 GHz / USB";
+            s.unsupported = true;
+            ctx.out.push_back(s);
+            seen2C = true;
+        }
         for (BYTE type : { (BYTE)BATTERY_DEVTYPE_GAMEPAD, (BYTE)BATTERY_DEVTYPE_HEADSET }) {
             if (type == BATTERY_DEVTYPE_GAMEPAD && (btXbox || precise > 0) && !coarseOnly) continue;  // already shown precisely
             if (type == BATTERY_DEVTYPE_HEADSET && skipHeadset) continue;
