@@ -15,6 +15,7 @@ DeviceStatus Bt(const std::wstring& containerId, const std::wstring& name, int l
     status.via = L"Bluetooth";
     status.kind = DeviceKind::Gamepad;
     status.percent = level;
+    status.btContainer = containerId;
     return status;
 }
 
@@ -101,9 +102,33 @@ int main() {
     existing.key = L"bt:{CCCCCCCC}";
     existing.name = L"Some other name";
     existing.via = L"HID";
+    existing.btContainer = L"{CCCCCCCC}";
     colliding.push_back(existing);
     assert(!AddIfDistinct(colliding, Bt(L"{CCCCCCCC}", L"Xbox Wireless Controller", 95)));
     assert(colliding.size() == 1);
 
-    std::puts("Xbox Bluetooth identity regression tests passed (two controllers, same ID, vendor fallback, renamed headset, JBL).");
+    // Logi POP Mouse: HID++ and Windows use different names and keys. The shared physical
+    // container must still deduplicate them and reuse the first entry's stable key after sleep.
+    DeviceStatus logi;
+    logi.key = L"logi:unit:TESTUNIT";
+    logi.name = L"Logitech Logi POP Mouse";
+    logi.via = L"USB / Bluetooth";
+    logi.kind = DeviceKind::Mouse;
+    logi.btContainer = L"{12345678-1234-5678-90AB-CDEF12345678}";
+    auto popBluetooth = Bt(logi.btContainer, L"Logi POP Mouse", 90);
+    popBluetooth.kind = DeviceKind::Mouse;
+    std::vector<DeviceStatus> logitech{ logi };
+    assert(!AddIfDistinct(logitech, popBluetooth));
+    assert(ReusePhysicalDeviceKey(popBluetooth, { logi }) == logi.key);
+    assert(ReusePhysicalDeviceKey(logi, { popBluetooth }) == popBluetooth.key);
+
+    // Two identical POP Mouse units are distinct physical devices and must both remain visible.
+    auto secondPop = Bt(L"{87654321-4321-8765-BA09-FEDC87654321}", L"Logi POP Mouse", 80);
+    secondPop.kind = DeviceKind::Mouse;
+    std::vector<DeviceStatus> twoMice;
+    assert(AddIfDistinct(twoMice, popBluetooth));
+    assert(AddIfDistinct(twoMice, secondPop));
+    assert(twoMice.size() == 2 && twoMice[0].key != twoMice[1].key);
+
+    std::puts("Bluetooth identity regression tests passed (Xbox, Logitech, vendor fallback, renamed headset, JBL).");
 }
