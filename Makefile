@@ -48,6 +48,8 @@ test: test-update-core test-update-win test-update-signature
 	./build/runtime_estimate_test.exe
 	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/charge_estimate_test.cpp -o build/charge_estimate_test.exe
 	./build/charge_estimate_test.exe
+	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/voltage_charge_test.cpp -o build/voltage_charge_test.exe
+	./build/voltage_charge_test.exe
 	$(CXX) $(CXXFLAGS) tests/status_json_test.cpp src/status_json.cpp -o build/status_json_test.exe
 	./build/status_json_test.exe
 	$(CXX) -std=c++17 -O2 -Wall tests/armorx_trend_test.cpp -o build/armorx_trend_test.exe
