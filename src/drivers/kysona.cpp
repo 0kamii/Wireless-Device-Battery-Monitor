@@ -102,7 +102,8 @@ bool IsCable(USHORT vid, USHORT pid) {
     // (pid lists in bbb.pulsar.gg/cMouse/cfg.json; 3510 = X2N CrazyLight verified).
     bool pulsar_cable = vid == 0x3710 && (pid >> 12) != 5;
     return (vid == 0x33E4 && GWolvesIsCable(pid)) || hecate_cable || pulsar_cable ||
-           (vid == 0x3554 && (pid == 0xF55E || pid == 0xFB43)) || IsVxeCable(vid, pid);
+           (vid == 0x3554 && (pid == 0xF55E || pid == 0xFB43)) ||
+           (vid == 0x373B && pid == 0x103F) || IsVxeCable(vid, pid);  // 373B:103F = VXE Mad R USB cable
 }
 
 BYTE Checksum(const BYTE* b) {
