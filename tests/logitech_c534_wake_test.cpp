@@ -117,6 +117,7 @@ int HidDev::Read(std::vector<BYTE>& r, int timeout) {
     return -1;
 }
 std::wstring HidProduct(const HidColl& c) { return c.product; }
+std::wstring HidContainer(const std::wstring& path) { return path; }
 std::wstring Hex4(USHORT v) {
     wchar_t buf[5];
     std::swprintf(buf, 5, L"%04X", (unsigned)v);
