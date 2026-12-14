@@ -108,7 +108,7 @@ int main() {
     assert(colliding.size() == 1);
 
     // Logi POP Mouse: HID++ and Windows use different names and keys. The shared physical
-    // container must still deduplicate them and reuse the first entry's stable key after sleep.
+    // container must still deduplicate them.
     DeviceStatus logi;
     logi.key = L"logi:unit:TESTUNIT";
     logi.name = L"Logitech Logi POP Mouse";
@@ -119,8 +119,6 @@ int main() {
     popBluetooth.kind = DeviceKind::Mouse;
     std::vector<DeviceStatus> logitech{ logi };
     assert(!AddIfDistinct(logitech, popBluetooth));
-    assert(ReusePhysicalDeviceKey(popBluetooth, { logi }) == logi.key);
-    assert(ReusePhysicalDeviceKey(logi, { popBluetooth }) == popBluetooth.key);
 
     // Two identical POP Mouse units are distinct physical devices and must both remain visible.
     auto secondPop = Bt(L"{87654321-4321-8765-BA09-FEDC87654321}", L"Logi POP Mouse", 80);

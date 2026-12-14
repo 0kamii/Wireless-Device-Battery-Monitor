@@ -12,14 +12,6 @@ inline bool SamePhysicalDevice(const DeviceStatus& a, const DeviceStatus& b) {
     return !a.btContainer.empty() && a.btContainer == b.btContainer;
 }
 
-// A vendor driver's key and Windows' bt:{container} key differ, but the physical container
-// keeps the same tray entry when the device moves between the two reporting paths.
-inline std::wstring ReusePhysicalDeviceKey(const DeviceStatus& candidate, const std::vector<DeviceStatus>& existing) {
-    for (const auto& other : existing)
-        if (SamePhysicalDevice(other, candidate)) return other.key;
-    return candidate.key;
-}
-
 // The Bluetooth name of a device a vendor driver already reports as `vendorName`. Windows lets the user
 // rename a Bluetooth device, which often keeps the model and adds an owner after " - ":
 // "Jabra Evolve3 85" over its USB cable is "Jabra Evolve3 85 - Office" over Bluetooth. Case is ignored.
