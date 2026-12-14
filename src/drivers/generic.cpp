@@ -232,7 +232,7 @@ void ReadHidCharge(HIDP_REPORT_TYPE type, PHIDP_PREPARSED_DATA pp, std::vector<B
                 USAGE u = v.IsRange ? v.Range.UsageMin : v.NotRange.Usage;
                 if (v.UsagePage != 0x85 || (u != 0x44 && u != 0x45 && u != 0x46 && u != 0xD0)) continue;
                 ULONG val = 0;
-                if (HidP_GetUsageValue(type, 0x85, v.LinkCollection, u, &val, pp, buf, len) != HIDP_STATUS_SUCCESS || !val) continue;
+                if (HidP_GetUsageValue(type, 0x85, v.LinkCollection, u, &val, pp, (PCHAR)buf.data(), len) != HIDP_STATUS_SUCCESS || !val) continue;
                 charging |= u == 0x44;
                 discharging |= u == 0x45;
                 full |= u == 0x46;
@@ -454,7 +454,7 @@ void PollBluetooth(PollContext& ctx) {
                 s.kind = DeviceKind::Headset;
             }
         }
-        if (s.kind == DeviceKind::Gamepad) s.btContainer = cid;
+        s.btContainer = cid;
         ctx.out.push_back(s);
         ctx.btContainers.insert(cid);
     }

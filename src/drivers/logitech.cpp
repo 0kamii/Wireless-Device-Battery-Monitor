@@ -158,7 +158,7 @@ bool ReadBattery20(Hidpp& h, BYTE idx, USHORT pid, DeviceStatus& s) {
         if (h.Call(idx, f, 0, {}, p) && p.size() >= 3) {
             int st = p[2];
             s.charging = st >= 1 && st <= 4;
-            s.full = st == 3;  // charging complete
+            s.full = st == 3;
             s.percent = p[0] <= 100 ? p[0] : -1;
             if (s.percent == 0 && st == 3) s.percent = 100;
             return true;
@@ -302,6 +302,7 @@ bool PollLogitechDevice(PollContext& ctx, USHORT pid, const std::vector<const Hi
         s.via = idx == 0xFF ? L"USB / Bluetooth" : L"Logitech receiver";
         s.graceSec = idx == 0xFF ? 0 : 1800;  // receiver devices drop off the link while sleeping
         s.kind = passthrough ? DeviceKind::Mouse : GuessKind(s.name);
+        if (bluetooth) s.btContainer = HidContainer(path);
 
         // Logi Bolt (BLE-based) keyboards/mice can take ~600-800 ms to wake from BLE peripheral
         // latency on the initial ping when idle, whereas empty or offline receiver slots immediately

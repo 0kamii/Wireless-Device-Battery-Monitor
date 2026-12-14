@@ -36,8 +36,8 @@ struct DeviceStatus {
     bool hasCapacity = false;               // capacities below are reported by the hardware (PR #3946)
     uint32_t designCapacityMwh = 0;
     uint32_t fullChargeCapacityMwh = 0;
-    // Windows device container id ("{...}") of a game controller on a Bluetooth link, for the opt-in
-    // "Disconnect idle Bluetooth controllers"; empty for everything else.
+    // Windows device container id ("{...}") of a Bluetooth device, used to join readings from
+    // vendor drivers and Windows' Bluetooth battery service; also used to disconnect idle controllers.
     std::wstring btContainer;
     bool showLastBatteryOffline = false;  // show the last reading, dimmed, when the receiver reports no link
 };
