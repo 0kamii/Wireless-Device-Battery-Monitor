@@ -220,7 +220,7 @@ test: test-update-core test-update-win test-update-signature
 	./build/logitech_g435_0adf_test.exe
 	$(CXX) $(CXXFLAGS) tests/logitech_c534_wake_test.cpp src/drivers/logitech.cpp -o build/logitech_c534_wake_test.exe
 	./build/logitech_c534_wake_test.exe
-	$(CXX) -std=c++17 -O2 -Wall tests/logitech_g435_0acb_driver_test.cpp -o build/logitech_g435_0acb_driver_test.exe
+	$(CXX) -std=c++17 -O2 -Wall tests/logitech_g435_0acb_driver_test.cpp -o build/logitech_g435_0acb_driver_test.exe -lole32
 	./build/logitech_g435_0acb_driver_test.exe
 	$(CXX) $(CXXFLAGS) tests/logitech_g735_driver_test.cpp src/drivers/logitech_g735.cpp -o build/logitech_g735_driver_test.exe
 	./build/logitech_g735_driver_test.exe

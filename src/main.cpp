@@ -132,7 +132,7 @@ enum DeviceCmd : UINT {
     DEV_COLOR_AUTO = 24, DEV_COLOR_FIRST,                // DEV_COLOR_FIRST + 0..7: kIconColors
     DEV_COLOR_CUSTOM = DEV_COLOR_FIRST + 8,
     DEV_WARN_FIRST = 40,                                 // DEV_WARN_FIRST + 0..6: kWarnLevels
-    DEV_SEPARATE = 48, DEV_MONITOR = 49, DEV_NO_IDLE = 50,
+    DEV_SEPARATE = 48, DEV_MONITOR = 49, DEV_NO_IDLE = 50, DEV_G435_READ_DURING_AUDIO = 51,
     DEV_JOIN_FIRST = 64,                                 // DEV_JOIN_FIRST + 0..63: another device to join with
     DEV_STRIDE = 128
 };
@@ -2756,6 +2756,9 @@ HMENU BuildMenu(MenuIcons& icons, MenuContext& ctx) {
         icons.SetLast(sub, 0xE81C);  // History
         AppendMenuW(sub, MF_STRING, base + DEV_DASHBOARD, T(L"View in dashboard..."));
         icons.SetLast(sub, 0xF246);  // ViewDashboard
+        if (device_prefs::IsG435AcbDevice(k))
+            AppendMenuW(sub, MF_STRING | (device_prefs::G435ReadDuringAudio() ? MF_CHECKED : 0),
+                        base + DEV_G435_READ_DURING_AUDIO, T(L"Read battery during audio"));
         hscFor.push_back(keys.size() < HSC_MAX_DEVICES ? HeadsetControlFor(*e, hscDevices) : nullptr);
         if (hscFor.back()) AppendHeadsetSettings(sub, k, *hscFor.back(), ID_HSC_FIRST + (UINT)keys.size() * headset_settings::kSlotCount);
         AppendMenuW(sub, MF_SEPARATOR, 0, nullptr);
@@ -3342,6 +3345,15 @@ void RunMenuCommand(UINT cmd, const MenuContext& ctx) {
                 switch ((cmd - ID_DEVICE_FIRST) % DEV_STRIDE) {
                     case DEV_BATTERY_ONLY: SetBatteryOnly(key, !device_prefs::BatteryOnly(key)); break;
                     case DEV_NO_IDLE: ToggleNoIdleDisconnect(key); break;
+                    case DEV_G435_READ_DURING_AUDIO: {
+                        if (!device_prefs::IsG435AcbDevice(key)) break;
+                        const bool enabled = !device_prefs::G435ReadDuringAudio();
+                        if (enabled && !Confirm(T(L"Battery reads may briefly interrupt audio playback and the microphone. "
+                                                  L"Enable reads during audio?"))) break;
+                        device_prefs::SetG435ReadDuringAudio(enabled);
+                        PrefsChanged();
+                        break;
+                    }
                     case DEV_RESET_MEASUREMENTS: ResetMeasurements(key); break;
                     case DEV_DELETE: DeleteDevice(key); break;
                     case DEV_ICON_FILE: ChooseDeviceIcon(key); break;
@@ -3657,8 +3669,10 @@ void RequestMonitor(refresh_policy::Mode mode, std::set<std::wstring> keys) {
 std::vector<DeviceStatus> PollWithRetry() {
     std::vector<DeviceStatus> first = PollAllDevices();
     bool incomplete = first.empty();
+    // The 0ACB driver keeps its entry visible during audio deferrals and schedules its own retries.
     for (const auto& s : first)
-        if (s.connected && !s.asleep && s.percent < 0 && s.levelText.empty()) incomplete = true;
+        if (s.connected && !s.asleep && s.percent < 0 && s.levelText.empty() && !device_prefs::IsG435AcbDevice(s.key))
+            incomplete = true;
     long known = g_lastCount.load();
     if (known > 0 && (long)first.size() < known) incomplete = true;
     if (!incomplete || (first.empty() && known == 0)) {

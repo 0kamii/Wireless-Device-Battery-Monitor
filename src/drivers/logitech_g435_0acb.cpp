@@ -24,6 +24,7 @@
 //    Jieli G435 driver does), re-checking every 30 s, for as long as that lasts. A call with the mic
 //    open but quiet is not "in use", so a drop can still land in a silent moment of one; if Windows
 //    shows no G435 audio endpoint, the reads are not gated;
+//  * the device's opt-in "Read battery during audio" setting skips the wait for quiet;
 //  * between reads the last reading is shown again.
 // The cost is that a level can be up to 15 minutes old, or older during long playback.
 //
@@ -33,6 +34,7 @@
 // Protocol: github.com/deddroid/logitech-g435-battery (MIT; docs/PROTOCOL.md, src/device.rs), from
 // endes' "USB HID down the rabbit hole" write-up. Also github.com/minchiki/g435-hub (MIT; docs/battery.md).
 #include "drivers.h"
+#include "../device_prefs.h"
 #include "logitech_g435_0acb.h"
 #include "logitech_g435_0adf.h"
 
@@ -50,7 +52,7 @@ struct IAudioMeterG435Acb : public IUnknown {
 namespace {
 
 constexpr USHORT kVid = 0x046D, kPid = 0x0ACB;
-constexpr ULONGLONG kBusyRecheckMs = 30 * 1000;
+constexpr wchar_t kWaitingForQuiet[] = L"Waiting for a pause in the audio to read the battery";
 
 const IID kIidAudioMeter = { 0xC02216F6, 0x8C67, 0x4B5B, { 0x9D, 0x00, 0xD0, 0x08, 0xE7, 0x3E, 0x00, 0x64 } };
 // PKEY_Device_FriendlyName {A45C254E-DF1C-4EFD-8020-67D146A850E0}, 14 ("Headphones (G435 ...)")
@@ -185,16 +187,13 @@ Result ReadMillivolts(HidDev& d, int& mv) {
     return G435Acb::IsBatteryMv(mv) ? Result::Ok : Result::Failed;
 }
 
-}  // namespace
-
 // The dongle is claimed whenever it is present, so no other driver probes its collections.
-void PollLogitechG435Acb(PollContext& ctx) {
+void PollG435Acb(PollContext& ctx, bool (*audioInUse)()) {
     struct Dongle {
         G435Acb::Gate gate;
         G435Acb::ChargeInference charge;
         DeviceStatus last;
         bool haveLast = false;
-        ULONGLONG busyUntil = 0;
     };
     static std::map<std::wstring, Dongle> dongles;  // by HID path: a replugged dongle starts over
     static bool polled = false;
@@ -222,26 +221,27 @@ void PollLogitechG435Acb(PollContext& ctx) {
     dg.gate.Seen(now, appRunning);
 
     DeviceStatus s;
-    s.key = L"g435:" + Hex4(kPid);
+    s.key = G435Acb::kDeviceKey;
     s.name = L"Logitech G435";
     s.kind = DeviceKind::Headset;
     s.via = L"2.4 GHz receiver";
-    auto reportLast = [&](const wchar_t* noteWithoutReading) {
+    // Keep the receiver in the device menu while its first battery read is pending.
+    auto reportLast = [&](const wchar_t* noteWithoutReading = L"") {
         if (dg.haveLast) {
             ctx.Add(dg.last, kVid, kPid);
-        } else if (noteWithoutReading) {
+        } else {
             s.note = noteWithoutReading;
             ctx.Add(s, kVid, kPid);
         }
     };
 
-    if (!dg.gate.Due(now) || now < dg.busyUntil) {
-        reportLast(nullptr);
+    const bool readDuringAudio = device_prefs::G435ReadDuringAudio();
+    if (!dg.gate.Due(now, readDuringAudio)) {
+        reportLast(dg.gate.WaitingForAudio(now) ? kWaitingForQuiet : L"");
         return;
     }
-    if (G435AudioInUse()) {
-        dg.busyUntil = now + kBusyRecheckMs;
-        reportLast(L"Waiting for a pause in the audio to read the battery");
+    if (dg.gate.DeferForAudio(now, readDuringAudio, audioInUse)) {
+        reportLast(kWaitingForQuiet);
         return;
     }
 
@@ -250,7 +250,7 @@ void PollLogitechG435Acb(PollContext& ctx) {
     Result res = d.Open(c) ? ReadMillivolts(d, mv) : Result::Failed;
     dg.gate.Done(GetTickCount64(), res != Result::Failed);
     if (res == Result::Failed) {
-        reportLast(nullptr);
+        reportLast();
         return;
     }
     if (res == Result::Off) {
@@ -264,4 +264,10 @@ void PollLogitechG435Acb(PollContext& ctx) {
     dg.last = s;
     dg.haveLast = true;
     ctx.Add(s, kVid, kPid);
+}
+
+}  // namespace
+
+void PollLogitechG435Acb(PollContext& ctx) {
+    PollG435Acb(ctx, G435AudioInUse);
 }

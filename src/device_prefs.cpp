@@ -1,7 +1,9 @@
 #include "device_prefs.h"
+#include "drivers/logitech_g435_0acb.h"
 
 #include <windows.h>
 
+#include <atomic>
 #include <cwchar>
 
 namespace device_prefs {
@@ -9,7 +11,9 @@ namespace {
 
 const wchar_t* kSettingsKey = L"Software\\WirelessBattery";
 const wchar_t* kValue = L"DevicePrefs";
+constexpr wchar_t kG435ReadDuringAudioPref[] = L"g435ReadDuringAudio";
 std::map<std::wstring, Prefs> g_prefs;
+std::atomic<G435Monitoring> g_g435Monitoring{ G435Monitoring::Unset };
 
 std::vector<std::wstring> Split(const std::wstring& s, wchar_t sep) {
     std::vector<std::wstring> out;
@@ -83,6 +87,7 @@ std::map<std::wstring, Prefs> Decode(const std::vector<std::wstring>& entries) {
 
 void Load() {
     g_prefs.clear();
+    g_g435Monitoring.store(G435Monitoring::Unset);
     DWORD size = 0;
     if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, kValue, RRF_RT_REG_MULTI_SZ, nullptr, nullptr, &size) != ERROR_SUCCESS ||
         size < 2 * sizeof(wchar_t) || size > 1024 * 1024)
@@ -92,6 +97,13 @@ void Load() {
     std::vector<std::wstring> entries;
     for (const wchar_t* p = buf.data(); *p; p += wcslen(p) + 1) entries.push_back(p);
     g_prefs = Decode(entries);
+    if (const Prefs* prefs = Find(G435Acb::kDeviceKey)) {
+        const auto it = prefs->extra.find(kG435ReadDuringAudioPref);
+        if (it != prefs->extra.end()) {
+            if (it->second == L"1") g_g435Monitoring.store(G435Monitoring::Continuous);
+            else if (it->second == L"0") g_g435Monitoring.store(G435Monitoring::Quiet);
+        }
+    }
 }
 
 void Save() {
@@ -114,6 +126,7 @@ const Prefs* Find(const std::wstring& key) {
 
 void Forget(const std::wstring& key) {
     g_prefs.erase(key);
+    if (key == G435Acb::kDeviceKey) g_g435Monitoring.store(G435Monitoring::Unset);
     for (auto& [k, p] : g_prefs)
         if (p.joinTo == key) p.joinTo.clear();  // a connection joined to it stands alone again
 }
@@ -124,5 +137,17 @@ int WarnLevel(const std::wstring& key) {
     const Prefs* p = Find(key);
     return p && p->warn > 0 ? p->warn : 15;
 }
+
+bool IsG435AcbDevice(const std::wstring& key) { return _wcsicmp(key.c_str(), G435Acb::kDeviceKey) == 0; }
+
+G435Monitoring GetG435Monitoring() { return g_g435Monitoring.load(); }
+
+bool G435ReadDuringAudio() { return GetG435Monitoring() == G435Monitoring::Continuous; }
+
+void SetG435ReadDuringAudio(bool enabled) {
+    Get(G435Acb::kDeviceKey).extra[kG435ReadDuringAudioPref] = enabled ? L"1" : L"0";
+    g_g435Monitoring.store(enabled ? G435Monitoring::Continuous : G435Monitoring::Quiet);
+}
+
 
 }  // namespace device_prefs
