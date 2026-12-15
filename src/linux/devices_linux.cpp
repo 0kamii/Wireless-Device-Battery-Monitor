@@ -180,6 +180,7 @@ std::vector<DeviceStatus> PollAllDevices() {
     PollFantech(ctx);
     PollRaigor(ctx);
     PollDexp(ctx);  // exact 32C2:0027 match
+    PollGamebooster(ctx);  // exact 36A4 / B6A4:4000 / 4001 match
     PollSolakaka(ctx);  // exact ELAN 04F3:026E / 026F match
     PollRazerHeadsets(ctx);  // before the generic Razer driver, which shares the vendor id
     PollBarracudaPro(ctx);   // before the generic Razer driver as well
