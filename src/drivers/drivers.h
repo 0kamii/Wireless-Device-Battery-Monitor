@@ -171,7 +171,7 @@ void PollGameSirCyclone(PollContext& ctx);  // Cyclone 2 (XInput mode)
 void PollGameSirSapjoy(PollContext& ctx);  // Tarantula Pro / NovaPro (Super Nova, T4NPro) on the SAPJoy 0xFFA0 frame
 void PollGameSirBle(PollContext& ctx);  // Cyclone Pro on its dongle (3537:1015), battery over Bluetooth LE
 void Poll8BitDo(PollContext& ctx);     // Ultimate 2 Wireless in D-input mode (2DC8:6012)
-void PollBeitong(PollContext& ctx);    // BEITONG KP20 / KP40D on their 2.4 GHz receivers (20BC:5128, 20BC:515C, XInput mode)
+void PollBeitong(PollContext& ctx);    // BEITONG KP20 / KP40D / KP40 on their 2.4 GHz receivers (20BC:5128, 20BC:515C, 20BC:5146) and KP40 over USB (20BC:5145); also 20DD
 void PollAirPods(PollContext& ctx);   // Apple AirPods / Beats (AAP L2CAP 1% via bridge driver, or BLE fallback)
 void ShutdownAirPods();
 std::wstring DumpAirPodsStatus();

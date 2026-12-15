@@ -147,6 +147,22 @@ std::atomic<long> g_lastCount{ 0 };  // devices in the previous poll, to spot on
 // Battery tracking: when each device was last charged and roughly how long it was awake since.
 // One REG_BINARY value per device key under HKCU\Software\WirelessBattery\ChargeTracker.
 const wchar_t* kTrackerKey = L"Software\\WirelessBattery\\ChargeTracker";
+// Last level per device key, so a dimmed "last known" reading survives a restart. One REG_DWORD
+// value per device, named after its key.
+const wchar_t* kLastKnownKey = L"Software\\WirelessBattery\\LastKnown";
+
+int LoadLastPct(const std::wstring& key) {
+    DWORD v = 0, sz = sizeof(v);
+    if (RegGetValueW(HKEY_CURRENT_USER, kLastKnownKey, key.c_str(), RRF_RT_REG_DWORD, nullptr, &v, &sz) != ERROR_SUCCESS)
+        return -1;
+    return v <= 100 ? (int)v : -1;
+}
+
+void SaveLastPct(const std::wstring& key, int pct) {
+    if (pct < 0 || pct > 100) return;
+    DWORD v = (DWORD)pct;
+    RegSetKeyValueW(HKEY_CURRENT_USER, kLastKnownKey, key.c_str(), REG_DWORD, &v, sizeof(v));
+}
 struct ChargeRecord {
     ULONGLONG since = 0;     // when the last charge ended, in seconds since 1601 (0 = not yet)
     ULONGLONG awakeSec = 0;  // seconds awake since then
@@ -1093,9 +1109,10 @@ void OnResults(std::vector<DeviceStatus>& results) {
     for (auto& s : results) {
         auto& e = g_entries[s.key];
         if (!e.uid) e.uid = StableId(s.key);
+        if (e.lastPct < 0) e.lastPct = LoadLastPct(s.key);  // survive a restart while the device is asleep
         const int previousPercent = e.st.connected && !e.st.asleep ? e.st.percent : -1;  // the last fresh reading
         e.st = s;
-        if (s.percent >= 0) e.lastPct = s.percent;
+        if (s.percent >= 0) { e.lastPct = s.percent; SaveLastPct(s.key, s.percent); }
         if (reading_freshness::Confirmed(s.percent, s.connected, s.asleep)) e.lastReadingTick = GetTickCount64();
         e.lastSeen = GetTickCount64();
         e.missStreak = 0;
