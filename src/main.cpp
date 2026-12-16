@@ -1555,6 +1555,7 @@ void UpdateWidget() {
             it.iconFile = prefs->icon;
             it.hiddenOn = HiddenMonitors(e->st.key);
         }
+        it.scufOutline = e->st.key.rfind(L"scuf:", 0) == 0;
         it.label = labels[items.size()];
         it.accent = AccentFor(e->st);
         it.name = DisplayName(*e);

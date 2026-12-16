@@ -38,6 +38,7 @@ struct WidgetItem {
     double hoursLeft = -1;      // estimated time to empty (the chart's dashed forecast), -1 = none
     std::wstring hoursLeftText; // the same, formatted ("~3 d 4 h")
     wchar_t glyph = 0;          // icon instead of the device kind's (the microphone status item)
+    bool scufOutline = false;   // a SCUF Nemesis Pro: its own controller outline instead of the gamepad glyph
     bool alert = false;         // icon and text in red (microphone muted)
     int clickId = 0;            // reported with a left click on this item (wParam of the click message); 0 = a device
 };
