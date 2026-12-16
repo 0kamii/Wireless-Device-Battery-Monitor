@@ -29,6 +29,7 @@ namespace {
 
 const USHORT kVid = 0x373B;
 const USHORT kNanoDongle = 0x1216;
+const USHORT kR1SePlusDongle = 0x133F;  // Wireless mouse -1k dongle
 const USHORT kNkCable = 0x124C;  // VXE R1 NK on its USB-C cable (PR #100)
 const USHORT kNano8kDongle = 0x1178;
 const USHORT kZeroCable = 0x1154;
@@ -170,7 +171,7 @@ void PollAtkBitmouse(PollContext& ctx) {
     // The VXE R1 NK on its USB-C cable (373B:124C, PR #100) answers the same NearLink frames, target 01, on
     // the same FF05:0001 collection. The cable is tried first so an idle dongle cannot hand back a stale
     // reading while the mouse is wired; both report under the dongle's key, so charging is one entry.
-    for (USHORT pid : { kNkCable, kNanoDongle }) {
+    for (USHORT pid : { kNkCable, kNanoDongle, kR1SePlusDongle }) {
         if (ctx.IsClaimed(kVid, pid)) continue;
         const bool wired = pid == kNkCable;
         bool added = false;
@@ -182,8 +183,9 @@ void PollAtkBitmouse(PollContext& ctx) {
             int level = Query(d, 0x07);
             if (level < 1 || level > 100) continue;  // asleep / off, or no valid reading
             DeviceStatus s;
-            s.key = L"atknk:" + Hex4(kNanoDongle);
+            s.key = L"atknk:" + Hex4(wired ? kNanoDongle : pid);
             std::wstring product = wired ? HidProduct(*c) : L"";
+            if (pid == kR1SePlusDongle) product = L"VXE R1 SE Plus";
             s.name = product.empty() ? L"ATK / VXE NK mouse" : product;  // the dongle is shared by several models
             s.kind = DeviceKind::Mouse;
             s.via = wired ? L"USB cable" : L"2.4 GHz receiver";
