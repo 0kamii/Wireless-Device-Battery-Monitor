@@ -172,6 +172,7 @@ void PollAstro(PollContext& ctx);  // A50 X / Gen 5 vendor protocol (before gene
 void PollLogitech(PollContext& ctx);
 void PollRazer(PollContext& ctx);
 void PollSteelSeries(PollContext& ctx);
+void PollScuf(PollContext& ctx);     // SCUF Nemesis Pro on its dongle (1B1C:3A41/3A42) or cable, before Corsair
 void PollCorsair(PollContext& ctx);
 void PollCoolerMaster(PollContext& ctx);
 void PollPlayStation(PollContext& ctx);

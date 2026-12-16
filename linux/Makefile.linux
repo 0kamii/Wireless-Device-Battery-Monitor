@@ -101,6 +101,7 @@ DRIVERS := \
     src/drivers/rog.cpp \
     src/drivers/rongyuan.cpp \
     src/drivers/royal_kludge.cpp \
+    src/drivers/scuf.cpp \
     src/drivers/scyrox.cpp \
     src/drivers/semico.cpp \
     src/drivers/sinowealth_receiver.cpp \
