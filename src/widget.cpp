@@ -29,6 +29,7 @@ UINT g_clickMsg, g_hoverMsg;
 bool g_light, g_hover;
 bool g_background;  // opaque rounded plate behind the text, for transparent / restyled taskbars
 bool g_showPercentSign = true;  // '%' after numeric levels (menu option, PR #1386)
+bool g_showLevelBar = true;     // thin level bar under numeric levels in Icon style (menu option)
 widget::Style g_style = widget::Style::Icon;  // icon + %, compact (icon above %, PR #525) or ring (PR #110)
 bool g_animateCharging;  // charging icons fill green in a loop (menu option, PR #2463)
 bool g_connectionIcons;  // wireless mark after 2.4 GHz devices' levels (menu option, PR #2277)
@@ -1162,7 +1163,8 @@ std::vector<Piece> Layout(int barW, int barH, int& width, int& height, const std
             label.m = Mask{};
             label.m.w = out[glyph].m.w;
         }
-        if (it.percent >= 0 && g_style != widget::Style::CompactPercent && !budRow) {  // compact with the number: no bar
+        if (it.percent >= 0 && g_style != widget::Style::CompactPercent && !budRow &&
+            (g_style == widget::Style::CompactBar || g_showLevelBar)) {  // compact with the number: no bar
             label.barPct = it.percent;
             // Blue while charging, red when low; otherwise the brand color, or the percentage's own color.
             label.barColor = it.charging && !it.full ? charge : it.low ? red : branded ? accent : tc;
@@ -2728,6 +2730,12 @@ void SetStyle(Style style) {
 
 void SetShowPercentSign(bool on) {
     g_showPercentSign = on;
+    PaintAll();
+    if (g_wnd) Reposition();
+}
+
+void SetShowLevelBar(bool on) {
+    g_showLevelBar = on;
     PaintAll();
     if (g_wnd) Reposition();
 }

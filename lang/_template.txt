@@ -106,6 +106,7 @@ Tray (device icon) =
 Tray (battery percentage) = 
 Background behind taskbar text (for transparent taskbars) = 
 Show percent sign (%) = 
+Show level bar under percentage = 
 Mark devices on a 2.4 GHz receiver = 
 Position on the taskbar = 
 Next to the notification area = 

@@ -99,6 +99,7 @@ Tray (device icon) = Benachrichtigungsbereich (Gerätesymbol)
 Tray (battery percentage) = Benachrichtigungsbereich (Prozentwerte)
 Background behind taskbar text (for transparent taskbars) = Hintergrund hinter dem Taskleistentext (für transparente Taskleisten)
 Show percent sign (%) = Prozentzeichen (%) anzeigen
+Show level bar under percentage = Zustandsbalken unter Prozentwert anzeigen
 Mark devices on a 2.4 GHz receiver = Geräte an einem 2,4-GHz-Empfänger markieren
 Position on the taskbar = Position auf der Taskleiste
 Next to the notification area = Neben dem Benachrichtigungsbereich
