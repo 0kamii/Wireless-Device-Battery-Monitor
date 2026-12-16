@@ -120,6 +120,7 @@ DRIVERS := \
     src/drivers/wlmouse.cpp \
     src/drivers/wobkey.cpp \
     src/drivers/xenta_protocol.cpp \
+    src/drivers/xiaomi.cpp \
     src/drivers/xiberia.cpp \
     src/drivers/zebronics.cpp \
     src/drivers/zenith.cpp \

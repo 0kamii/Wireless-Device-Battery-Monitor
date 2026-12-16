@@ -103,6 +103,7 @@ set(WB_PORTABLE_DRIVERS
     wlmouse.cpp
     wobkey.cpp
     xenta_protocol.cpp
+    xiaomi.cpp
     xiberia.cpp
     zebronics.cpp
     zenith.cpp

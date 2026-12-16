@@ -158,6 +158,8 @@ test: test-update-core test-update-win test-update-signature
 	./build/roccat_driver_test.exe
 	$(CXX) $(CXXFLAGS) tests/mchose_modern_driver_test.cpp src/drivers/mchose_modern.cpp -o build/mchose_modern_driver_test.exe
 	./build/mchose_modern_driver_test.exe
+	$(CXX) $(CXXFLAGS) tests/xiaomi_driver_test.cpp src/drivers/xiaomi.cpp -o build/xiaomi_driver_test.exe
+	./build/xiaomi_driver_test.exe
 	$(CXX) $(CXXFLAGS) tests/mchose_v9pro_driver_test.cpp src/drivers/mchose_v9pro.cpp -o build/mchose_v9pro_driver_test.exe
 	./build/mchose_v9pro_driver_test.exe
 	$(CXX) $(CXXFLAGS) tests/mchose_v9turbo_driver_test.cpp src/drivers/mchose_v9turbo.cpp -o build/mchose_v9turbo_driver_test.exe
