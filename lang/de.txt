@@ -324,4 +324,5 @@ Recent session: {runtime} = Letzte Ladung: {runtime}
 Historical average: {runtime} = Durchschnitt: {runtime}
 Battery health unavailable = Batteriezustand nicht verfügbar.
 ~{days} days = ~{days} Tg.
+Touchpad = Touchpad
 

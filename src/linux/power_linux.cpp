@@ -509,10 +509,11 @@ bool IsPeripheralUPowerType(uint32_t type, bool isPresent, bool powerSupply, con
 
 DeviceKind KindFromUPowerType(uint32_t type, const std::wstring& name) {
     switch (type) {
-        case 5: return DeviceKind::Mouse;
+        case 5: return GuessKind(name) == DeviceKind::Touchpad ? DeviceKind::Touchpad : DeviceKind::Mouse;
         case 6: return DeviceKind::Keyboard;
         case 7: return DeviceKind::Phone;
         case 12: return DeviceKind::Gamepad;
+        case 14: return DeviceKind::Touchpad;
         case 4:
         case 16:
         case 17:
@@ -625,7 +626,8 @@ void PollUPowerDbus(PollContext& ctx) {
 // ---- Tier 3: BlueZ D-Bus (org.bluez) -----------------------------------------------------------
 
 DeviceKind KindFromBluezIcon(const std::string& icon, const std::wstring& name) {
-    if (icon == "input-mouse") return DeviceKind::Mouse;
+    if (icon == "input-touchpad") return DeviceKind::Touchpad;
+    if (icon == "input-mouse") return GuessKind(name) == DeviceKind::Touchpad ? DeviceKind::Touchpad : DeviceKind::Mouse;
     if (icon == "input-keyboard") return DeviceKind::Keyboard;
     if (icon == "input-gaming" || icon == "input-joystick") return DeviceKind::Gamepad;
     if (icon == "audio-headset" || icon == "audio-headphones" || icon == "audio-card")

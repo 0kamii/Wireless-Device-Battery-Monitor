@@ -285,6 +285,7 @@ std::wstring UnsupportedReport(const DeviceStatus& status) {
     const wchar_t* kind = L"other";
     switch (status.kind) {
         case DeviceKind::Mouse: kind = L"mouse"; break;
+        case DeviceKind::Touchpad: kind = L"touchpad"; break;
         case DeviceKind::Keyboard: kind = L"keyboard"; break;
         case DeviceKind::Headset: kind = L"headset"; break;
         case DeviceKind::Gamepad: kind = L"controller"; break;
@@ -1464,10 +1465,11 @@ int KindOrder(DeviceKind k) {  // default order: headset first, then mouse, ...
     switch (k) {
         case DeviceKind::Headset:  return 0;
         case DeviceKind::Mouse:    return 1;
-        case DeviceKind::Keyboard: return 2;
-        case DeviceKind::Gamepad:  return 3;
-        case DeviceKind::Phone:    return 4;
-        default:                   return 5;
+        case DeviceKind::Touchpad: return 2;
+        case DeviceKind::Keyboard: return 3;
+        case DeviceKind::Gamepad:  return 4;
+        case DeviceKind::Phone:    return 5;
+        default:                   return 6;
     }
 }
 

@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <utility>
 
-enum class DeviceKind { Other, Mouse, Headset, Keyboard, Gamepad, Phone, Microphone, Speaker };
+enum class DeviceKind { Other, Mouse, Headset, Keyboard, Gamepad, Phone, Microphone, Speaker, Touchpad };
 
 // One battery of a device with several, e.g. the left earbud, the right one and the case (PR #3946).
 struct BatteryComponent {

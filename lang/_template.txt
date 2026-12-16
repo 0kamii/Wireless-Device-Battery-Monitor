@@ -541,6 +541,7 @@ Device Details =
 Battery Comparison = 
 Charging History = 
 Mouse = 
+Touchpad = 
 Headset = 
 Keyboard = 
 Gamepad = 
