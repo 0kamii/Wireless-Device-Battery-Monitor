@@ -31,6 +31,7 @@
 #include "voltage_charge.h"
 #include "devices.h"
 #include "drivers/drivers.h"
+#include "drivers/hecate_g5m_pro.h"
 #include "battery_history.h"
 #include "battery_intelligence.h"
 #include "dashboard.h"
@@ -3746,6 +3747,7 @@ void UpdateEventSources() {
 
 DWORD WINAPI Worker(LPVOID) {
     refresh_policy::Monitor monitor;
+    hecate::Dual8kReconnect dual8k;
     monitor.BeginStartup();
     HANDLE events[2] = { g_stopEvt, g_refreshEvt };
     for (;;) {
@@ -3767,6 +3769,7 @@ DWORD WINAPI Worker(LPVOID) {
         auto* v = new std::vector<DeviceStatus>(g_demo ? DemoDevices() : PollWithRetry());
         TracePoll(*v);
         DWORD delay = monitor.DelayAfterPoll(*v, g_pollIntervalMs);
+        if (DWORD retry = dual8k.Filter(*v, GetTickCount64())) delay = std::min(delay, retry);
         if (!PostMessageW(g_hwnd, WM_RESULTS, 0, (LPARAM)v)) delete v;
         // Idle-aware mode slices the active wait too: a user who stops right after a poll must
         // be noticed within 1 s, otherwise that scheduled poll could wake the display again.

@@ -1,5 +1,6 @@
 // Replay G5M PRO Dual 8K receiver and USB replies through the production driver.
 #include "../src/drivers/drivers.h"
+#include "../src/drivers/hecate_g5m_pro.h"
 #include "../src/alert_rules.h"
 #include "../src/history_model.h"
 #include "../src/reading_freshness.h"
@@ -162,6 +163,33 @@ int main() {
     auto unplugged = wireless(86);
     assert(history.Record({ unplugged.key, 1795001800, unplugged.percent, unplugged.charging }));
     assert(history.samples.size() == 2 && history.samples.back().key == s.key);
+
+    // Check the Windows worker's reconnect filter with a simulated clock.
+    hecate::Dual8kReconnect reconnect;
+    std::vector<DeviceStatus> readings{ wireless(100) };
+    assert(reconnect.Filter(readings, 1000) == 0 && readings.front().percent == 100);
+    readings = { plugged };
+    assert(reconnect.Filter(readings, 2000) == 0);
+    DeviceStatus unrelated;
+    unrelated.key = L"other";
+    unrelated.percent = 100;
+    readings = { wireless(100), unrelated };
+    assert(reconnect.Filter(readings, 3000) == 2000);
+    assert(readings.size() == 1 && readings.front().key == unrelated.key);
+    readings = { wireless(100) };
+    assert(reconnect.Filter(readings, 3500) == 1500 && readings.empty());
+    readings = { wireless(96) };
+    assert(reconnect.Filter(readings, 4500) == 0 && readings.front().percent == 96);
+    readings = { plugged };
+    reconnect.Filter(readings, 5000);
+    readings = { wireless(99) };
+    assert(reconnect.Filter(readings, 6000) == 0 && readings.front().percent == 99);
+    readings = Poll(Receiver()).out;
+    reconnect.Filter(readings, 7000);
+    readings = { wireless(100) };
+    assert(reconnect.Filter(readings, 8000) == 2000 && readings.empty());
+    readings = { wireless(100) };
+    assert(reconnect.Filter(readings, 10000) == 0 && readings.front().percent == 100);
 
     // A missing, truncated or malformed reply must not replace the last good reading.
     auto expectAsleep = [] {

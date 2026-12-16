@@ -4,6 +4,7 @@
 //   A1 02 ... [26] 02 25 01 50 02 26 01 01    80% on the receiver
 //   A1 02 ... [26] 02 25 01 BC 02 26 01 03    charging over USB, no live percentage
 #include "drivers.h"
+#include "hecate_g5m_pro.h"
 #include "ask.h"
 
 void PollHecateG5mPro(PollContext& ctx) {
@@ -40,7 +41,7 @@ void PollHecateG5mPro(PollContext& ctx) {
         });
     }
     if (!link) return;
-    s.key = L"hecate:g5mpro:dual8k";
+    s.key = hecate::kDual8kKey;
     s.name = L"HECATE G5M PRO Dual 8K";
     s.kind = DeviceKind::Mouse;
     s.via = link == cable ? L"USB cable" : L"2.4 GHz receiver";
