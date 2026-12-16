@@ -5,6 +5,7 @@
 
 int main() {
     using namespace battery_intelligence;
+    Initialize(true);  // Keep session tests in memory, away from the user's history.
     const int64_t now = 1795000000;
     const std::wstring mouseKey = L"mouse:test1";
     const std::wstring mouseName = L"Gaming Mouse";
@@ -162,6 +163,33 @@ int main() {
         assert(history[0].completed == true);
         ClearChargingHistory(mouseKey);
         assert(GetChargingHistory(mouseKey).empty());
+    }
+
+    // A charging-only report cannot provide a starting percentage on its own.
+    {
+        DeviceStatus usb;
+        usb.key = mouseKey;
+        usb.charging = true;
+        DeviceStatus wireless;
+        wireless.key = mouseKey;
+        wireless.percent = 86;
+
+        ObserveDevice(usb, now);
+        ObserveDevice(wireless, now + 120);
+        assert(GetChargingHistory(mouseKey).empty());  // already charging at startup
+
+        ObserveDevice(usb, now + 200, 80);
+        ObserveDevice(usb, now + 260);
+        ObserveDevice(wireless, now + 320);
+        auto history = GetChargingHistory(mouseKey);
+        assert(history.size() == 1 && history[0].startPercent == 80 && history[0].endPercent == 86);
+
+        ObserveDevice(usb, now + 400);
+        usb.percent = 0;  // real zero is a valid first measurement
+        ObserveDevice(usb, now + 460);
+        ObserveDevice(wireless, now + 580);
+        history = GetChargingHistory(mouseKey);
+        assert(history.size() == 2 && history[0].startPercent == 0 && history[0].startTime == now + 460);
     }
 
     // 12. Battery consumption comparison

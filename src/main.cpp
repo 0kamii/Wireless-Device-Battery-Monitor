@@ -1886,7 +1886,8 @@ void OnResults(std::vector<DeviceStatus>& results) {
         const bool batteryOnly = device_prefs::BatteryOnly(s.key);  // nothing recorded or worked out for it
         if (g_recordHistory && !batteryOnly && s.connected && !s.asleep && s.percent >= 0)
             battery_history::Observe(s.key, s.percent, s.charging);
-        if (g_recordHistory && !batteryOnly && !g_demo) battery_intelligence::ObserveDevice(s, (int64_t)time(nullptr));  // charging sessions (PR #3946)
+        if (g_recordHistory && !batteryOnly && !g_demo)
+            battery_intelligence::ObserveDevice(s, (int64_t)time(nullptr), previousPercent);
         bool limit = !IsHidden(s.key) && alerts::ShouldNotifyChargeLimit(s, g_chargeLimit, previousPercent, e.limitWarned);
         if (s.connected && !s.asleep && !batteryOnly) charge::Observe(e.charge, s.charging, s.percent, (int64_t)time(nullptr));
         bool shortRuntime = false;

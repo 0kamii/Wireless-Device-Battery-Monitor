@@ -78,7 +78,9 @@ void Initialize(bool demo);
 void Shutdown();
 
 // Observe a device poll: tracks active charging sessions, capacity health, etc.
-void ObserveDevice(const DeviceStatus& status, int64_t now);
+// If the charging report has no percentage, only the immediately preceding live reading
+// may supply the start of the session. It is never a new sample.
+void ObserveDevice(const DeviceStatus& status, int64_t now, int previousPercent = -1);
 
 // Analytics calculation functions
 DrainRateResult CalculateDrainRate(const std::wstring& deviceKey,
