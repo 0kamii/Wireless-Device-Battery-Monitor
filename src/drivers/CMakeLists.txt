@@ -42,6 +42,7 @@ set(WB_PORTABLE_DRIVERS
     gamesir_sapjoy_protocol.cpp
     glorious.cpp
     headsetcontrol.cpp
+    hecate_g5m_pro.cpp
     hyperx.cpp
     jabra.cpp
     jbl.cpp

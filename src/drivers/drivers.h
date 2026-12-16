@@ -162,6 +162,7 @@ std::wstring DumpAstroFrames();        // raw ASTRO (9886) 0x54 / 0x7C exchanges
 void PollPulsar(PollContext& ctx);    // Pulsar X2 V3 / X2 V3 eS on 3710 (before Kysona, same vendor id)
 void PollAtkBitmouse(PollContext& ctx);  // ATK / VXE NK NANO dongle 373B:1216, ATK 8K Nano dongle 373B:1178 (before Kysona, same vendor id)
 void PollChimera(PollContext& ctx);      // Chimera V2 mouse (3554:F512, before Kysona, same vendor id)
+void PollHecateG5mPro(PollContext& ctx);  // G5M PRO Dual 8K (35BB:D3F9 receiver / D3F8 USB)
 void PollKysona(PollContext& ctx);    // also Pulsar, ATK / VXE, Hitscan Hyperlight
 void PollHyperX(PollContext& ctx);
 void PollLogitechG435Jieli(PollContext& ctx);  // G435 on the Jieli 4C4A:4155 receiver: Bluetooth-calibrated estimate (PR #632)

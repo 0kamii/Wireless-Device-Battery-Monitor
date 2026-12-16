@@ -56,6 +56,8 @@ test: test-update-core test-update-win test-update-signature
 	./build/armorx_trend_test.exe
 	$(CXX) -std=c++17 -O2 -Wall tests/kysona_hide_test.cpp -o build/kysona_hide_test.exe
 	./build/kysona_hide_test.exe
+	$(CXX) $(CXXFLAGS) tests/hecate_g5m_pro_test.cpp src/drivers/hecate_g5m_pro.cpp -o build/hecate_g5m_pro_test.exe
+	./build/hecate_g5m_pro_test.exe
 	$(CXX) $(CXXFLAGS) tests/headset_chips_test.cpp src/drivers/headset_chips.cpp -o build/headset_chips_test.exe
 	./build/headset_chips_test.exe
 	$(CXX) $(CXXFLAGS) tests/launcher_reader_test.cpp src/drivers/darmoshark.cpp -o build/launcher_reader_test.exe
