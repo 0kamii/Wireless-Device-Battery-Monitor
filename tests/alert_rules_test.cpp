@@ -131,6 +131,34 @@ int main() {
         d.asleep = false;
         assert(at(5, kDisabled) == LowAlert::None);
     }
+    {   // Some USB links report charging without a live percentage.
+        DeviceStatus d;
+        LowLatch latch{ true, true, true };
+        bool single = true;
+        auto silent = [&] {
+            assert(!ShouldNotify(d, 20, single));
+            assert(EvaluateLow(d, 20, latch) == LowAlert::None);
+        };
+        silent();  // unknown without charging
+        d.charging = true;
+        d.asleep = true;
+        silent();
+        d.asleep = false;
+        d.connected = false;
+        silent();
+        d.connected = true;
+        d.percent = 188;  // invalid raw data
+        silent();
+        assert(single && latch.low && latch.critical && latch.emergency);
+        d.percent = -1;
+        silent();
+        assert(!single && !latch.low && !latch.critical && !latch.emergency);
+        d.charging = false;
+        d.percent = 19;
+        assert(ShouldNotify(d, 20, single));
+        assert(EvaluateLow(d, 20, latch) == LowAlert::Low);
+        silent();
+    }
     {   // "Fully charged" (PR #3946)
         DeviceStatus d;
         d.charging = true;

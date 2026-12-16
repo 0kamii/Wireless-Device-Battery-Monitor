@@ -32,12 +32,13 @@ inline int EffectiveThreshold(const std::map<std::wstring, int>& overrides, cons
     return value == kUseDefault ? defaultThreshold : value;
 }
 
-// This is invoked only for a fresh poll result. Unknown, sleeping and disconnected
-// readings don't reset the latch: a transient missing report must not spam alerts.
+// A confirmed charge can arrive without a level (-1). Re-arm for the next discharge
+// even then, but never on a missing, sleeping or disconnected report.
 inline bool ShouldNotify(const DeviceStatus& s, int threshold, bool& warned) {
     if (threshold == kDisabled) { warned = false; return false; }
-    if (!s.connected || s.asleep || s.percent < 0 || s.percent > 100) return false;
+    if (!s.connected || s.asleep || s.percent < -1 || s.percent > 100) return false;
     if (s.charging) { warned = false; return false; }
+    if (s.percent < 0) return false;
     if (s.percent > threshold + 10) { warned = false; return false; }
     if (s.percent <= threshold && !warned) {
         warned = true;
@@ -55,8 +56,9 @@ constexpr int kCriticalLevel = 10, kEmergencyLevel = 5;
 
 inline LowAlert EvaluateLow(const DeviceStatus& s, int threshold, LowLatch& l, bool tiers = true) {
     if (threshold == kDisabled) { l = {}; return LowAlert::None; }
-    if (!s.connected || s.asleep || s.percent < 0 || s.percent > 100) return LowAlert::None;
+    if (!s.connected || s.asleep || s.percent < -1 || s.percent > 100) return LowAlert::None;
     if (s.charging || s.percent > threshold + 10) { l = {}; return LowAlert::None; }
+    if (s.percent < 0) return LowAlert::None;
     if (tiers && s.percent <= kEmergencyLevel && !l.emergency) {
         l.emergency = l.critical = l.low = true;
         return LowAlert::Emergency;
