@@ -6,7 +6,7 @@
 #include <cstdio>
 
 namespace {
-int failures = 0, featureReads = 0, writableOpens = 0;
+int failures = 0, featureReads = 0, writableOpens = 0, readOnlyOpens = 0;
 std::vector<std::vector<BYTE>> reports;
 size_t next = 0;
 const char* current = "";
@@ -16,10 +16,11 @@ void Check(bool ok, const char* expression, int line) {
 }
 #define CHECK(x) Check((x), #x, __LINE__)
 
-HidColl Pad(USHORT pid, bool bluetooth) {
+HidColl Pad(USHORT pid, bool bluetooth, bool btDisconnected = false) {
     HidColl c;
     c.vid = 0x054C; c.pid = pid;
     c.path = bluetooth ? L"bt-pad" : L"usb-pad";
+    c.btDisconnected = btDisconnected;
     c.caps.UsagePage = 0x01; c.caps.Usage = 0x05;
     c.caps.InputReportByteLength = bluetooth ? 78 : 64;
     return c;
@@ -32,7 +33,7 @@ std::vector<BYTE> Report(BYTE id, size_t len, size_t at, BYTE value) {
 }
 PollContext Run(const char* name, HidColl c, std::vector<std::vector<BYTE>> queued) {
     current = name;
-    featureReads = writableOpens = 0;
+    featureReads = writableOpens = readOnlyOpens = 0;
     reports = std::move(queued);
     next = 0;
     PollContext ctx;
@@ -45,7 +46,7 @@ PollContext Run(const char* name, HidColl c, std::vector<std::vector<BYTE>> queu
 }  // namespace
 
 bool HidDev::Open(const HidColl& c) { c_ = c; ++writableOpens; return true; }
-bool HidDev::OpenReadOnly(const HidColl& c) { c_ = c; return true; }
+bool HidDev::OpenReadOnly(const HidColl& c) { c_ = c; ++readOnlyOpens; return true; }
 void HidDev::Close() {}
 bool HidDev::GetFeature(BYTE, std::vector<BYTE>& out) {
     ++featureReads;
@@ -101,6 +102,33 @@ int main() {
         // A USB pad that sends nothing is not listed.
         PollContext ctx = Run("usb silent", Pad(0x0CE6, false), {});
         CHECK(ctx.out.empty());
+    }
+    {
+        // Disconnected Bluetooth DualSense whose stale HID node stays present on Windows:
+        // reported as disconnected without opening/polling the dead handle.
+        PollContext ctx = Run("dualsense bt disconnected", Pad(0x0CE6, true, true), {});
+        CHECK(readOnlyOpens == 0);
+        CHECK(ctx.out.size() == 1);
+        if (!ctx.out.empty()) {
+            CHECK(!ctx.out[0].connected);
+            CHECK(ctx.out[0].percent == -1);
+            CHECK(ctx.out[0].via == L"Bluetooth");
+            CHECK(ctx.out[0].note.empty());
+        }
+        CHECK(ctx.IsClaimed(0x054C, 0x0CE6));
+    }
+    {
+        // Same for DualShock 4 over Bluetooth.
+        PollContext ctx = Run("ds4 bt disconnected", Pad(0x09CC, true, true), {});
+        CHECK(readOnlyOpens == 0);
+        CHECK(ctx.out.size() == 1);
+        if (!ctx.out.empty()) {
+            CHECK(!ctx.out[0].connected);
+            CHECK(ctx.out[0].percent == -1);
+            CHECK(ctx.out[0].via == L"Bluetooth");
+            CHECK(ctx.out[0].note.empty());
+        }
+        CHECK(ctx.IsClaimed(0x054C, 0x09CC));
     }
     if (failures) return 1;
     std::puts("PlayStation driver tests passed");

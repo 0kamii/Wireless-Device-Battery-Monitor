@@ -35,6 +35,7 @@ struct HidColl {
     std::wstring product;  // filled by the Linux backend from sysfs; unused on Windows
     USHORT vid = 0, pid = 0, version = 0;
     int iface = -1;  // USB interface number (MI_xx in the path), -1 when unknown
+    bool btDisconnected = false;  // true when Windows reports the device's Bluetooth link as disconnected
     HIDP_CAPS caps{};
     USHORT page() const { return caps.UsagePage; }
     USHORT usage() const { return caps.Usage; }

@@ -5,12 +5,73 @@
 #include "hid.h"
 
 #include <setupapi.h>
+#include <initguid.h>
+#include <devpkey.h>
 #include <hidclass.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstring>
 #include <cwctype>
+#include <map>
+
+namespace {
+
+using ContainerKey = std::array<BYTE, sizeof(GUID)>;
+
+ContainerKey ToContainerKey(const GUID& g) {
+    ContainerKey k{};
+    memcpy(k.data(), &g, sizeof(GUID));
+    return k;
+}
+
+bool IsBluetoothHidPath(const std::wstring& lowerPath) {
+    return lowerPath.find(L"{00001124-0000-1000-8000-00805f9b34fb}") != std::wstring::npos ||
+           lowerPath.find(L"{00001812-0000-1000-8000-00805f9b34fb}") != std::wstring::npos;
+}
+
+// On Windows, a Bluetooth HID child node (HID\{00001124-...}) can stay Present=true with
+// IsConnected=true after a controller disconnects, while its HID service parent node
+// (BTHENUM\{00001124-...}) can report IsConnected=false even while the controller is connected.
+// Map container ID -> DEVPKEY_Device_IsConnected from the main Bluetooth device nodes
+// (BTHENUM\DEV_... / BTHLE\DEV_...), matching PollBluetooth in drivers/generic.cpp.
+std::map<ContainerKey, bool> BluetoothContainerConnected() {
+    static const DEVPROPKEY kIsConnected = {
+        { 0x83DA6326, 0x97A6, 0x4088, { 0x94, 0x53, 0xA1, 0x92, 0x3F, 0x57, 0x3B, 0x29 } }, 15
+    };
+    std::map<ContainerKey, bool> out;
+    for (const wchar_t* enumerator : { L"BTHENUM", L"BTHLE" }) {
+        HDEVINFO di = SetupDiGetClassDevsW(nullptr, enumerator, nullptr, DIGCF_ALLCLASSES | DIGCF_PRESENT);
+        if (di == INVALID_HANDLE_VALUE) continue;
+        SP_DEVINFO_DATA dd{ sizeof(dd) };
+        wchar_t inst[512];
+        for (DWORD i = 0; SetupDiEnumDeviceInfo(di, i, &dd); i++) {
+            if (!SetupDiGetDeviceInstanceIdW(di, &dd, inst, 512, nullptr)) continue;
+            if (_wcsnicmp(inst, L"BTHENUM\\DEV_", 12) != 0 && _wcsnicmp(inst, L"BTHLE\\DEV_", 10) != 0) continue;
+            GUID container{};
+            DEVPROPTYPE t = 0;
+            if (!SetupDiGetDevicePropertyW(di, &dd, &DEVPKEY_Device_ContainerId, &t, (PBYTE)&container,
+                                           sizeof(container), nullptr, 0) ||
+                t != DEVPROP_TYPE_GUID)
+                continue;
+            DEVPROP_BOOLEAN conn = DEVPROP_FALSE;
+            if (!SetupDiGetDevicePropertyW(di, &dd, &kIsConnected, &t, (PBYTE)&conn, sizeof(conn), nullptr, 0) ||
+                t != DEVPROP_TYPE_BOOLEAN)
+                continue;
+            const ContainerKey key = ToContainerKey(container);
+            const bool isConn = (conn != DEVPROP_FALSE);
+            // Classic and LE nodes can share one container: keep it connected if either transport is active.
+            auto it = out.find(key);
+            if (it == out.end()) out.emplace(key, isConn);
+            else it->second = it->second || isConn;
+        }
+        SetupDiDestroyDeviceInfoList(di);
+    }
+    return out;
+}
+
+}  // namespace
 
 std::vector<HidColl> EnumHid() {
     std::vector<HidColl> out;
@@ -18,6 +79,8 @@ std::vector<HidColl> EnumHid() {
     HidD_GetHidGuid(&hidGuid);
     HDEVINFO di = SetupDiGetClassDevsW(&hidGuid, nullptr, nullptr, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
     if (di == INVALID_HANDLE_VALUE) return out;
+    bool btMapLoaded = false;
+    std::map<ContainerKey, bool> btConn;
     SP_DEVICE_INTERFACE_DATA ifd{ sizeof(ifd) };
     for (DWORD i = 0; SetupDiEnumDeviceInterfaces(di, nullptr, &hidGuid, i, &ifd); i++) {
         DWORD need = 0;
@@ -26,7 +89,8 @@ std::vector<HidColl> EnumHid() {
         std::vector<BYTE> buf(need);
         auto det = reinterpret_cast<SP_DEVICE_INTERFACE_DETAIL_DATA_W*>(buf.data());
         det->cbSize = sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W);
-        if (!SetupDiGetDeviceInterfaceDetailW(di, &ifd, det, need, nullptr, nullptr)) continue;
+        SP_DEVINFO_DATA dd{ sizeof(dd) };
+        if (!SetupDiGetDeviceInterfaceDetailW(di, &ifd, det, need, nullptr, &dd)) continue;
         HANDLE h = CreateFileW(det->DevicePath, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
         DWORD err = h == INVALID_HANDLE_VALUE ? GetLastError() : 0;
         if (h == INVALID_HANDLE_VALUE && err != ERROR_SHARING_VIOLATION) continue;
@@ -50,6 +114,20 @@ std::vector<HidColl> EnumHid() {
         }
         size_t mi = lower.find(L"&mi_");
         if (mi != std::wstring::npos) c.iface = (int)wcstol(lower.c_str() + mi + 4, nullptr, 16);
+        if (IsBluetoothHidPath(lower)) {
+            GUID container{};
+            DEVPROPTYPE t = 0;
+            if (SetupDiGetDevicePropertyW(di, &dd, &DEVPKEY_Device_ContainerId, &t, (PBYTE)&container,
+                                          sizeof(container), nullptr, 0) &&
+                t == DEVPROP_TYPE_GUID) {
+                if (!btMapLoaded) {
+                    btConn = BluetoothContainerConnected();
+                    btMapLoaded = true;
+                }
+                auto it = btConn.find(ToContainerKey(container));
+                if (it != btConn.end()) c.btDisconnected = !it->second;
+            }
+        }
         out.push_back(std::move(c));
     }
     SetupDiDestroyDeviceInfoList(di);
