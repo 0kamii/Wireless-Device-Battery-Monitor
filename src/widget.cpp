@@ -1796,6 +1796,16 @@ void SetPrimaryHidden(bool hide) {
     g_lastW = -1;  // re-place (and show) on the next pass
 }
 
+// Destroy untracked strips
+void RemoveStrayStrips(HWND bar) {
+    std::vector<HWND> stray;
+    for (HWND c = FindWindowExW(bar, nullptr, kClass, nullptr); c; c = FindWindowExW(bar, c, kClass, nullptr)) {
+        if (c == g_wnd || GetWindowThreadProcessId(c, nullptr) != GetCurrentThreadId()) continue;
+        if (std::none_of(g_mirrors.begin(), g_mirrors.end(), [c](const Mirror& m) { return m.wnd == c; })) stray.push_back(c);
+    }
+    for (HWND c : stray) DestroyWindow(c);
+}
+
 void SyncMirrors() {
     if (g_myFinder) return;  // MyFinder: one bar only
     std::vector<HWND> all = g_wnd ? SecondaryTaskbars() : std::vector<HWND>{}, bars;
@@ -1830,6 +1840,10 @@ void SyncMirrors() {
         SetSummary(m.wnd);
         g_mirrors.push_back(m);
         PaintMirror(g_mirrors.back());
+    }
+    if (g_wnd) {
+        RemoveStrayStrips(g_taskbar);
+        for (HWND b : all) RemoveStrayStrips(b);
     }
     SetMeasureMirrors(!g_mirrors.empty());
     for (auto& m : g_mirrors) PositionMirror(m);
