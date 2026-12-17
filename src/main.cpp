@@ -3795,9 +3795,9 @@ void RefreshAfterWake(UINT ms) { SetTimer(g_hwnd, TIMER_RESUME, ms, nullptr); }
 
 LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == g_taskbarCreatedMsg && msg != 0) {  // Explorer restarted
-        // Rebuild from message loop
-        if (InSendMessage()) {
-            PostMessageW(h, msg, wp, lp);
+        // Rebuild from message loop, repost only once
+        if (InSendMessage() && wp != 1) {
+            PostMessageW(h, msg, 1, lp);
             return 0;
         }
         widget::Destroy();
