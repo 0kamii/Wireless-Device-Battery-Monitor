@@ -11,6 +11,7 @@
 
 namespace G435Acb {
 
+inline constexpr wchar_t kDeviceKey[] = L"g435:0ACB";
 constexpr std::uint8_t kReportId = 0x06;
 constexpr std::uint8_t kCatOta = 0x06;
 constexpr std::uint8_t kCatWireless = 0x0E;
@@ -72,6 +73,7 @@ inline bool IsBatteryMv(int mv) { return mv >= 2500 && mv <= 4600; }
 constexpr std::uint64_t kIntervalMs = 15 * 60 * 1000;  // deddroid's default
 constexpr std::uint64_t kRetryMs = 5 * 60 * 1000;      // after a failed read; never sooner
 constexpr std::uint64_t kSettleMs = 15 * 1000;         // a dongle that just appeared is left alone this long
+constexpr std::uint64_t kBusyRecheckMs = 30 * 1000;    // between checks for a pause in the audio
 
 class Gate {
 public:
@@ -81,12 +83,25 @@ public:
         seen_ = true;
         next_ = appRunning ? now + kSettleMs : now;
     }
-    bool Due(std::uint64_t now) const { return seen_ && now >= next_; }
-    void Done(std::uint64_t now, bool ok) { next_ = now + (ok ? kIntervalMs : kRetryMs); }
+    bool Due(std::uint64_t now, bool readDuringAudio = false) const {
+        return seen_ && now >= next_ && (readDuringAudio || !WaitingForAudio(now));
+    }
+    bool WaitingForAudio(std::uint64_t now) const { return now < busyUntil_; }
+    template <class AudioInUse>
+    bool DeferForAudio(std::uint64_t now, bool readDuringAudio, AudioInUse audioInUse) {
+        if (readDuringAudio || !audioInUse()) return false;
+        busyUntil_ = now + kBusyRecheckMs;
+        return true;
+    }
+    void Done(std::uint64_t now, bool ok) {
+        next_ = now + (ok ? kIntervalMs : kRetryMs);
+        busyUntil_ = 0;
+    }
 
 private:
     bool seen_ = false;
     std::uint64_t next_ = 0;
+    std::uint64_t busyUntil_ = 0;
 };
 
 // The dongle has no charging signal (neither project found one), so charging is inferred from the voltage,

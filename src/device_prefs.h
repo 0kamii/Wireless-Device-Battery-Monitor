@@ -44,4 +44,12 @@ inline bool BatteryOnly(const std::wstring& key) {
     return p && p->batteryOnly;
 }
 
+enum class G435Monitoring { Unset, Quiet, Continuous };
+bool IsG435AcbDevice(const std::wstring& key);
+// The polling thread reads only the atomic monitoring choice.
+G435Monitoring GetG435Monitoring();
+bool G435ReadDuringAudio();
+void SetG435ReadDuringAudio(bool enabled);
+
+
 }  // namespace device_prefs
