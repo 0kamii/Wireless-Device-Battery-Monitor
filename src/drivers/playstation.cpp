@@ -4,18 +4,35 @@
 //   DualSense:   USB report 01 byte 53, Bluetooth report 31 byte 54: bits 0-3 level (0-10), bits 4-7 state
 // Over Bluetooth both controllers send a reduced report (01, no battery) until a feature report such as
 // the calibration report (05) is read. That read switches the pad to full reports for every program, and
-// games, joy.cpl and browsers that expect the reduced report stop seeing input (only Steam copes), so it
-// is never sent here. If something else (Steam, a game) has switched the pad, the full report is read as
-// is; otherwise the Bluetooth pad is listed without a level. Nothing is ever written to the controller.
+// older games without Steam, joy.cpl and browsers that expect the reduced report stop seeing input, so it
+// is off by default. If something else (Steam, a game) has switched the pad, the full report is read as
+// is; otherwise the Bluetooth pad is listed without a level unless the user opts in via
+// SetPlayStationBtFullReports(true). Nothing is ever written to the controller.
 // Layout reference: Linux drivers/hid/hid-playstation.c.
 #include "drivers.h"
 
+#include <atomic>
+
 namespace {
+
+std::atomic<bool> g_btFullReports{ false };
 
 bool IsDs4(USHORT pid) { return pid == 0x05C4 || pid == 0x09CC || pid == 0x0BA0; }
 bool IsDualSense(USHORT pid) { return pid == 0x0CE6 || pid == 0x0DF2; }
 
+// Reading calibration feature report 0x05 over Bluetooth switches DS4 / DualSense from reduced 0x01
+// reports to full 0x11 / 0x31 reports carrying the battery field. Uses a zero-access handle so it
+// never requires write access or conflicts with other apps.
+bool EnableBtFullReports(const HidColl& c) {
+    HidDev feat;
+    if (!feat.OpenFeatureOnly(c)) return false;
+    std::vector<BYTE> cal;
+    return feat.GetFeature(0x05, cal);
+}
+
 }  // namespace
+
+void SetPlayStationBtFullReports(bool on) { g_btFullReports = on; }
 
 void PollPlayStation(PollContext& ctx) {
     for (const auto& c : ctx.colls) {
@@ -28,13 +45,34 @@ void PollPlayStation(PollContext& ctx) {
         if (connected) {
             HidDev d;
             if (!d.OpenReadOnly(c)) continue;
+            const bool allowSwitch = bt && g_btFullReports.load();
+            bool switched = false;
+            auto trySwitch = [&]() {
+                if (switched || !allowSwitch) return false;
+                switched = true;
+                if (!EnableBtFullReports(c)) return false;
+                d.Flush();
+                return true;
+            };
             std::vector<BYTE> r;
-            ULONGLONG end = GetTickCount64() + 500;
-            while (!found && (LONGLONG)end - (LONGLONG)GetTickCount64() > 0) {
-                if (d.Read(r, 100) < 10) continue;
+            ULONGLONG end = GetTickCount64() + (allowSwitch ? 200 : 500);
+            while (!found) {
+                LONGLONG left = (LONGLONG)end - (LONGLONG)GetTickCount64();
+                if (left <= 0) {
+                    if (trySwitch()) {
+                        end = GetTickCount64() + 500;
+                        continue;
+                    }
+                    break;
+                }
+                if (d.Read(r, (int)(left < 100 ? left : 100)) < 10) continue;
                 if (IsDs4(c.pid)) {
+                    if (r[0] == 0x01 && bt) {
+                        if (trySwitch()) end = GetTickCount64() + 500;
+                        continue;
+                    }
                     size_t at = r[0] == 0x01 ? 30 : r[0] == 0x11 ? 32 : 0;
-                    if (!at || r.size() <= at || (r[0] == 0x01 && bt)) continue;
+                    if (!at || r.size() <= at) continue;
                     int level = r[at] & 0x0F;
                     bool cable = (r[at] & 0x10) != 0;
                     if (c.pid == 0x0BA0 && r[at] == 0) break;  // wireless adapter without a controller
@@ -46,8 +84,12 @@ void PollPlayStation(PollContext& ctx) {
                     if (!bt && c.pid != 0x0BA0 && !cable) { pct = -1; charging = false; }
                     found = true;
                 } else {
+                    if (r[0] == 0x01 && bt) {
+                        if (trySwitch()) end = GetTickCount64() + 500;
+                        continue;
+                    }
                     size_t at = r[0] == 0x01 ? 53 : r[0] == 0x31 ? 54 : 0;
-                    if (!at || r.size() <= at || (r[0] == 0x01 && bt)) continue;
+                    if (!at || r.size() <= at) continue;
                     int level = r[at] & 0x0F, state = r[at] >> 4;
                     pct = Clamp100(level * 10 + 5);
                     charging = state == 0x1;

@@ -41,7 +41,9 @@ bool HidDev::Open(const HidColl& c) {
     return true;
 }
 bool HidDev::OpenReadOnly(const HidColl& c) { return Open(c); }
+bool HidDev::OpenFeatureOnly(const HidColl& c) { return Open(c); }
 void HidDev::Close() { h_ = INVALID_HANDLE_VALUE; }
+void HidDev::Flush() {}
 bool HidDev::GetFeature(BYTE, std::vector<BYTE>&) { return false; }
 int HidDev::Read(std::vector<BYTE>& out, int) {
     out = report;

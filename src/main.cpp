@@ -133,6 +133,7 @@ enum DeviceCmd : UINT {
     DEV_COLOR_CUSTOM = DEV_COLOR_FIRST + 8,
     DEV_WARN_FIRST = 40,                                 // DEV_WARN_FIRST + 0..6: kWarnLevels
     DEV_SEPARATE = 48, DEV_MONITOR = 49, DEV_NO_IDLE = 50, DEV_G435_READ_DURING_AUDIO = 51,
+    DEV_PS_BT_FULL_REPORTS = 52,
     DEV_JOIN_FIRST = 64,                                 // DEV_JOIN_FIRST + 0..63: another device to join with
     DEV_STRIDE = 128
 };
@@ -230,6 +231,7 @@ constexpr WPARAM kMicClickId = 0x10000;
 constexpr UINT ID_IDLE_OFF = 880, ID_IDLE_FIRST = 881;  // "Disconnect idle Bluetooth controllers": off, controller_idle::kIntervals
 void RefreshSoon(UINT ms);
 bool g_autoDetect = false;  // "Try to read unknown devices": shared protocol families on unclaimed devices (off by default)
+bool g_psBtFullReports = false;  // opt-in: switch Bluetooth DS4/DualSense to full reports for immediate battery level (off by default)
 bool g_keepMouseLastKnown = false;  // with "Hide last known", still show mice (menu option, PR #1422)
 bool g_brandColors = false;  // off by default; known brands get their color (Razer green, Logitech blue, ...)
 std::atomic<DWORD> g_pollIntervalMs{ 60 * 1000 };  // set from the menu, read by the worker thread
@@ -2759,6 +2761,9 @@ HMENU BuildMenu(MenuIcons& icons, MenuContext& ctx) {
         if (device_prefs::IsG435AcbDevice(k))
             AppendMenuW(sub, MF_STRING | (device_prefs::G435ReadDuringAudio() ? MF_CHECKED : 0),
                         base + DEV_G435_READ_DURING_AUDIO, T(L"Read battery during audio"));
+        if (k.rfind(L"ps:", 0) == 0 && e->st.via == L"Bluetooth")
+            AppendMenuW(sub, MF_STRING | (g_psBtFullReports ? MF_CHECKED : 0),
+                        base + DEV_PS_BT_FULL_REPORTS, T(L"Read battery without Steam / game (extended Bluetooth mode)"));
         hscFor.push_back(keys.size() < HSC_MAX_DEVICES ? HeadsetControlFor(*e, hscDevices) : nullptr);
         if (hscFor.back()) AppendHeadsetSettings(sub, k, *hscFor.back(), ID_HSC_FIRST + (UINT)keys.size() * headset_settings::kSlotCount);
         AppendMenuW(sub, MF_SEPARATOR, 0, nullptr);
@@ -3352,6 +3357,19 @@ void RunMenuCommand(UINT cmd, const MenuContext& ctx) {
                                                   L"Enable reads during audio?"))) break;
                         device_prefs::SetG435ReadDuringAudio(enabled);
                         PrefsChanged();
+                        break;
+                    }
+                    case DEV_PS_BT_FULL_REPORTS: {
+                        if (key.rfind(L"ps:", 0) != 0) break;
+                        const bool enabled = !g_psBtFullReports;
+                        if (enabled && !Confirm(T(L"Switches Bluetooth PlayStation controllers to extended reports so BatteryHub "
+                                                  L"can read the battery right away. Steam and modern games with DualSense "
+                                                  L"support handle this, but older games without Steam, browsers and joy.cpl "
+                                                  L"may not see input until you reconnect the controller. Enable extended Bluetooth mode?"))) break;
+                        g_psBtFullReports = enabled;
+                        SetPlayStationBtFullReports(g_psBtFullReports);
+                        SaveBoolSetting(L"PlayStationBtFullReports", g_psBtFullReports);
+                        RefreshSoon(0);
                         break;
                     }
                     case DEV_RESET_MEASUREMENTS: ResetMeasurements(key); break;
@@ -4081,6 +4099,7 @@ int ListToConsole(bool dump, bool text = false) {
         }
         return 0;
     }
+    SetPlayStationBtFullReports(LoadBoolSetting(L"PlayStationBtFullReports", false));
     auto list = PollAllDevices();
     list.erase(std::remove_if(list.begin(), list.end(), [](const DeviceStatus& s) { return s.unsupported; }), list.end());  // menu-only entries
     if (text) {
@@ -4116,6 +4135,7 @@ int ListJson() {
         if (AttachConsole(ATTACH_PARENT_PROCESS))
             out = CreateFileW(L"CONOUT$", GENERIC_WRITE, FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
     }
+    SetPlayStationBtFullReports(LoadBoolSetting(L"PlayStationBtFullReports", false));
     auto devices = PollAllDevices();
     devices.erase(std::remove_if(devices.begin(), devices.end(), [](const DeviceStatus& s) { return s.unsupported; }),
                   devices.end());  // menu-only entries
@@ -4282,6 +4302,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     g_keepMouseLastKnown = LoadBoolSetting(L"KeepMouseLastKnown", false);
     g_autoDetect = LoadBoolSetting(L"AutoDetect", false);
     SetAutoDetectEnabled(g_autoDetect);
+    g_psBtFullReports = LoadBoolSetting(L"PlayStationBtFullReports", false);
+    SetPlayStationBtFullReports(g_psBtFullReports);
     g_trayWhenEmpty = LoadTrayWhenEmpty();
     g_showDisconnectedDevices = LoadShowDisconnectedDevices();
     g_dimSleeping = LoadDimSleeping();

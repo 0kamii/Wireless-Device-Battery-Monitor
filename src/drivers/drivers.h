@@ -174,6 +174,7 @@ void PollRazer(PollContext& ctx);
 void PollSteelSeries(PollContext& ctx);
 void PollCorsair(PollContext& ctx);
 void PollCoolerMaster(PollContext& ctx);
+void SetPlayStationBtFullReports(bool on);  // opt-in: switch Bluetooth DS4/DualSense to full reports (off by default)
 void PollPlayStation(PollContext& ctx);
 void PollSwitchPro(PollContext& ctx);  // Passive Switch Pro battery reports (057E:2009)
 void PollSteamController(PollContext& ctx);
