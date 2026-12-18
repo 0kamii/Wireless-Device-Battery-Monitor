@@ -385,7 +385,8 @@ void PollBm25(PollContext& ctx) {
                 for (int off : {3, 8, 13}) {
                     const USHORT vid = (USHORT)(r[off] | (r[off + 1] << 8));
                     const USHORT model = (USHORT)(r[off + 2] | (r[off + 3] << 8));
-                    if (vid == 0x3434 && (model == kBm25 || model == kM6InSlot || model == kM6D060) && r[off + 4] == 1 && !mouse) mouse = model;
+                    if (vid == 0x3434 && (model == kBm25 || model == kM6InSlot || model == kM6D060) &&
+                        r[off + 4] == 1 && !mouse) mouse = model;
                 }
                 if (!mouse) continue;
             }
