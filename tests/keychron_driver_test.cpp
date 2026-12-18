@@ -417,6 +417,14 @@ int main() {
     assert(ctx.out.size() == 1 && ctx.out[0].key == L"keychron:D064" && ctx.out[0].name == L"Keychron M6");
     assert(ctx.out[0].percent == 85 && ctx.out[0].charging && ctx.out[0].kind == DeviceKind::Mouse);
 
+    // M6 on Link-KM D026, captured B6 03 and B4 06 replies.
+    m6Slot[2] = 1;
+    m6Slot[5] = 0x60;
+    ctx = Poll(bm25Receiver, { { { 0xB5, 0x03 }, m6Slot },
+                               { { 0xB3, 0x06 }, UltraReply(0xB4, 0x06, { { 19, 0x59 } }) } });
+    assert(ctx.out.size() == 1 && ctx.out[0].key == L"keychron:D060" && ctx.out[0].name == L"Keychron M6");
+    assert(ctx.out[0].percent == 89 && !ctx.out[0].charging && ctx.out[0].kind == DeviceKind::Mouse);
+
     auto otherSlot = bm25Slot;
     otherSlot[5] = 0x99;  // another Link-KM mouse, neither a BM25 nor an M6
     ctx = Poll(bm25Receiver, { { { 0xB5, 0x03 }, otherSlot } });
