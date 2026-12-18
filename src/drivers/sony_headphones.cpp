@@ -79,6 +79,7 @@ std::vector<Headphones> FindConnectedSony() {
                                        nullptr, 0) ||
             t != DEVPROP_TYPE_STRING)
             continue;
+        if (SonyMdr::UseWindowsBattery(Upper(name))) continue;
         out.push_back({ name, hex, addr });
     }
     SetupDiDestroyDeviceInfoList(di);
