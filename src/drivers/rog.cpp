@@ -154,16 +154,27 @@ bool ReadModel(HidDev& d, const Model& m, DeviceStatus& s) {
     return true;
 }
 
-void AddOnce(PollContext& ctx, std::vector<std::wstring>& seen, const DeviceStatus& s) {
-    for (auto& n : seen)
-        if (n == s.name) return;
-    seen.push_back(s.name);
+void AddOnce(PollContext& ctx, size_t firstRog, const DeviceStatus& s) {
+    for (size_t i = firstRog; i < ctx.out.size(); ++i) {
+        DeviceStatus& existing = ctx.out[i];
+        if (existing.name != s.name || existing.kind != s.kind) continue;
+        // Prefer a live reading (e.g. USB cable while charging) over an asleep Omni Receiver slot,
+        // keeping the existing key so history and aliases stay unified across link changes.
+        if ((existing.asleep || existing.percent < 0) && !s.asleep && s.percent >= 0) {
+            existing.connected = true;
+            existing.percent = s.percent;
+            existing.asleep = false;
+            existing.via = s.via;
+        }
+        existing.charging |= s.charging;
+        return;
+    }
     ctx.out.push_back(s);
 }
 
 // ROG Omni Receiver (0B05:1ACE): ask it which devices are paired ([01 A0 00] on col01 lists their
 // product ids in 4-byte slots from byte 5), then read each one on its own channel of the receiver.
-void PollOmni(PollContext& ctx, std::vector<std::wstring>& seen) {
+void PollOmni(PollContext& ctx, size_t firstRog) {
     if (ctx.IsClaimed(0x0B05, 0x1ACE)) return;
     // Container IDs alone can be shared by unrelated USB devices. For this interface,
     // the Windows HID path's device instance (without the collection-specific suffix)
@@ -217,7 +228,7 @@ void PollOmni(PollContext& ctx, std::vector<std::wstring>& seen) {
                     if (!PathHas(c->path, m.col)) continue;
                     HidDev dev;
                     DeviceStatus s;
-                    if (dev.Open(*c) && ReadModel(dev, m, s)) { AddOnce(ctx, seen, s); break; }
+                    if (dev.Open(*c) && ReadModel(dev, m, s)) { AddOnce(ctx, firstRog, s); break; }
                 }
                 break;
             }
@@ -232,7 +243,7 @@ void PollOmni(PollContext& ctx, std::vector<std::wstring>& seen) {
 // query [02][12][01] on the col02 collection: [6] battery %, [9] == 1 charging. An FF AA answer means
 // the keyboard is asleep, but the receiver gives the same answer when nothing is paired, so asleep is
 // only shown once the keyboard has answered awake in this session (same rule as the receiver's mice).
-void PollAzothDongle(PollContext& ctx, std::vector<std::wstring>& seen) {
+void PollAzothDongle(PollContext& ctx, size_t firstRog) {
     static bool awake = false;
     auto colls = ctx.Find(0x0B05, 0x1AD0, [](const HidColl& c) {
         return c.iface == 2 && c.outLen() >= 12 && PathHas(c.path, L"col02");
@@ -255,7 +266,7 @@ void PollAzothDongle(PollContext& ctx, std::vector<std::wstring>& seen) {
         s.via = L"2.4 GHz receiver";
         if (r[6] <= 100) s.percent = r[6];
         s.charging = r[9] == 1;
-        AddOnce(ctx, seen, s);
+        AddOnce(ctx, firstRog, s);
         return;
     }
     if (sawAsleep && awake) {
@@ -265,7 +276,7 @@ void PollAzothDongle(PollContext& ctx, std::vector<std::wstring>& seen) {
         s.kind = DeviceKind::Keyboard;
         s.via = L"2.4 GHz receiver";
         s.asleep = true;
-        AddOnce(ctx, seen, s);
+        AddOnce(ctx, firstRog, s);
     }
 }
 
@@ -401,11 +412,11 @@ void PollCetraOpen(PollContext& ctx) {
 }  // namespace
 
 void PollRog(PollContext& ctx) {
-    std::vector<std::wstring> seen;  // one entry per device name (wired + receiver both present while charging)
+    const size_t firstRog = ctx.out.size();  // one entry per device name (wired + receiver both present while charging)
     PollPelta(ctx);
     PollCetraOpen(ctx);
-    PollOmni(ctx, seen);
-    PollAzothDongle(ctx, seen);
+    PollOmni(ctx, firstRog);
+    PollAzothDongle(ctx, firstRog);
     for (const Model& m : kModels) {
         if (ctx.IsClaimed(0x0B05, m.pid)) continue;
         auto colls = ctx.Find(0x0B05, m.pid, [&](const HidColl& c) {
@@ -422,7 +433,7 @@ void PollRog(PollContext& ctx) {
             static std::set<USHORT> awake;
             if (m.reportId && s.asleep && !awake.count(m.pid)) continue;
             if (m.reportId && !s.asleep) awake.insert(m.pid);
-            AddOnce(ctx, seen, s);
+            AddOnce(ctx, firstRog, s);
             ctx.Claim(0x0B05, m.pid);
             break;
         }

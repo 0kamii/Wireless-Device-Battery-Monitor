@@ -75,6 +75,7 @@ bool HidDev::Write(const std::vector<BYTE>& r, int timeout) {
     assert(timeout > 0 && timeout <= 500);
     assert(r.size() == 3);
     assert((r == std::vector<BYTE>{1, 0xA0, 0}) ||
+           (r == std::vector<BYTE>{0, 0x12, 1}) ||
            (r == std::vector<BYTE>{2, 0x12, 1}) ||
            (r == std::vector<BYTE>{3, 0x12, 7}));
     writes.push_back(c_.path);
@@ -156,5 +157,36 @@ int main() {
     assert(ctx.out.empty() && !ctx.IsClaimed(0x0B05, 0x1ACE));
     ctx = Poll({a1, a2, b1, b3}, true);
     assert(ctx.out.empty() && writes.empty());
+
+    // Regression: when a keyboard is plugged in over USB while its Omni Receiver stays connected,
+    // the Omni Receiver reports asleep first; the live wired reading must override asleep instead
+    // of being dropped as a duplicate.
+    {
+        HidColl wired;
+        wired.vid = 0x0B05; wired.pid = 0x1AAE; wired.iface = 1;
+        wired.caps.UsagePage = 0xFF00; wired.caps.Usage = 1;
+        wired.caps.InputReportByteLength = wired.caps.OutputReportByteLength = 65;
+        wired.path = L"\\\\?\\hid#vid_0b05&pid_1aae&mi_01#b&337d9d0&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}";
+        std::vector<BYTE> wiredReply(64, 0);
+        wiredReply[0] = 0x12; wiredReply[1] = 0x01; wiredReply[5] = 100; wiredReply[8] = 1;
+        devices[wired.path] = {true, wiredReply};
+        devices[a1.path].reply = Pair({0x1AB0});
+        devices[a2.path].reply = Battery(true, 0, true);
+        ctx = Poll({a1, a2, wired});
+        assert(ctx.out.size() == 1);
+        const auto& kb = Status(ctx, L"rog:1AB0:kb");
+        assert(!kb.asleep && kb.percent == 100 && kb.charging);
+        assert(kb.via == L"2.4 GHz receiver / USB");
+        assert(ctx.IsClaimed(0x0B05, 0x1AAE));
+
+        // When both links answer awake, keep one entry and merge the charging flag.
+        devices[a2.path].reply = Battery(true, 85);
+        ctx = Poll({a1, a2, wired});
+        assert(ctx.out.size() == 1);
+        const auto& kb2 = Status(ctx, L"rog:1AB0:kb");
+        assert(!kb2.asleep && kb2.percent == 85 && kb2.charging);
+        assert(kb2.via == L"ROG Omni Receiver");
+    }
+
     std::puts("rog_omni_driver_test: ok");
 }
