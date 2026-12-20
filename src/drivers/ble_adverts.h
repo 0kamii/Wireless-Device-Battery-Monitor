@@ -28,6 +28,8 @@ bool FastPairLookup(UINT64 addr, FastPairBattery& out);
 void BleWantActiveScan();
 // An advertisement whose name contains "ARMOR-X" (BigBigWon Armor X Pro), see armorx.cpp.
 void ArmorXOnAdvert(UINT64 addr);
+// An advertisement whose name starts with "GameSir-G8+" (GameSir G8+), see gamesir_ble.cpp.
+void GameSirG8OnAdvert(UINT64 addr);
 
 // The standard LE Battery Level (0x180F / 0x2A19) at this address, without pairing; -1 on failure.
 // Blocking for seconds: call from a worker thread with WinRT initialised (marshall.cpp). The address
