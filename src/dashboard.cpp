@@ -386,7 +386,7 @@ void PaintDetails(HWND w, HDC dc, const RECT& area, int64_t now) {
     SelectObject(dc, g_fontRegular);
     std::wstring healthStr = TF(L"Battery Health: {status}", { { L"status", health.displayText } });
     if (health.supported && health.designCapacityMwh > 0) {
-        healthStr += TF(L" ({full}/{design} mWh)", {
+        healthStr += L" " + TF(L"({full}/{design} mWh)", {
             { L"full", std::to_wstring(health.fullChargeCapacityMwh) },
             { L"design", std::to_wstring(health.designCapacityMwh) }
         });

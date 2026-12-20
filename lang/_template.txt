@@ -33,6 +33,7 @@ full in {time} =
 ~{minutes} min = 
 ~{hours} h {minutes} min = 
 Point at a device to show, hide or move it = 
+Tip: drag the widget to move it to any taskbar = 
 Show on the taskbar = 
 Show in the tray = 
 Show the last 24 hours in the card = 
@@ -149,6 +150,7 @@ Refresh now =
 Start with Windows =
 Start with Windows (Windows settings)... = 
 Request support for a device... = 
+Click a device to copy its info and open the request form = 
 Support the project... = 
 Exit = 
 Thank you! Your request was sent. You can follow it at {page}. = 
@@ -312,10 +314,12 @@ Now Playing position =
 Next to the battery levels = 
 Centred in the free space = 
 Float on the desktop = 
+Where you dragged it = 
 Main taskbar = 
 Every taskbar = 
 Lock position = 
 Reset position = 
+Reset to default = 
 
 # Alerts and device dashboard (PR #3946), G435 estimate (PR #632)
 Battery almost empty =
@@ -366,6 +370,7 @@ Estimated full-charge runtime: {runtime} =
 Recent session: {runtime} =
 Historical average: {runtime} =
 Battery health unavailable =
+({full}/{design} mWh) = 
 ~{days} days =
 
 # Mute hotkeys
