@@ -65,6 +65,7 @@ DRIVERS := \
     src/drivers/keychron.cpp \
     src/drivers/kysona.cpp \
     src/drivers/lamzu.cpp \
+    src/drivers/logitech_centurion.cpp \
     src/drivers/logitech.cpp \
     src/drivers/logitech_g435_0adf.cpp \
     src/drivers/logitech_g735.cpp \
