@@ -164,6 +164,8 @@ test: test-update-core test-update-win test-update-signature
 	./build/mchose_v9turbo_driver_test.exe
 	$(CXX) $(CXXFLAGS) tests/xiberia_driver_test.cpp src/drivers/xiberia.cpp -o build/xiberia_driver_test.exe
 	./build/xiberia_driver_test.exe
+	$(CXX) $(CXXFLAGS) tests/pwnage_driver_test.cpp src/drivers/pwnage.cpp -o build/pwnage_driver_test.exe
+	./build/pwnage_driver_test.exe
 	$(CXX) $(CXXFLAGS) tests/mchose_driver_test.cpp src/drivers/mchose.cpp -o build/mchose_driver_test.exe
 	./build/mchose_driver_test.exe
 	$(CXX) $(CXXFLAGS) tests/wlmouse_driver_test.cpp src/drivers/wlmouse.cpp -o build/wlmouse_driver_test.exe

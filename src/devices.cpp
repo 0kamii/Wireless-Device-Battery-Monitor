@@ -86,6 +86,7 @@ std::vector<DeviceStatus> PollAllDevices() {
     PollWlmouse(ctx);
     PollFinalmouse(ctx);
     PollScyrox(ctx);
+    PollPwnage(ctx);     // PUC Pro Symm 3 Wireless Mouse (3662:2012), read-only report 08 battery query
     PollNinjutso(ctx);
     PollSprime(ctx);
     PollRawm(ctx);
