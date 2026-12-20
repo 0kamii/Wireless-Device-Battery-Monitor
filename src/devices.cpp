@@ -109,6 +109,7 @@ std::vector<DeviceStatus> PollAllDevices() {
     PollFractal(ctx);
     PollJabra(ctx);
     PollJbl(ctx);
+    PollIkf(ctx);
     PollRog(ctx);
     PollZowie(ctx);
     PollRoyalKludge(ctx);

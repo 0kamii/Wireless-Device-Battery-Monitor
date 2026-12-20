@@ -43,6 +43,7 @@ set(WB_PORTABLE_DRIVERS
     glorious.cpp
     headsetcontrol.cpp
     hyperx.cpp
+    ikf.cpp
     jabra.cpp
     jbl.cpp
     keychron.cpp

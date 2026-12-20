@@ -60,6 +60,7 @@ DRIVERS := \
     src/drivers/glorious.cpp \
     src/drivers/headsetcontrol.cpp \
     src/drivers/hyperx.cpp \
+    src/drivers/ikf.cpp \
     src/drivers/jabra.cpp \
     src/drivers/jbl.cpp \
     src/drivers/keychron.cpp \

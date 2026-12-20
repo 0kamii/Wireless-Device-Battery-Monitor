@@ -15,3 +15,5 @@ endif()
 # Portable protocol regression tests (no Windows SDK or hardware required).
 add_executable(huawei_freebuds_protocol_test huawei_freebuds_protocol_test.cpp)
 add_test(NAME huawei_freebuds_protocol_test COMMAND huawei_freebuds_protocol_test)
+add_executable(ikf_protocol_test ikf_protocol_test.cpp)
+add_test(NAME ikf_protocol_test COMMAND ikf_protocol_test)
