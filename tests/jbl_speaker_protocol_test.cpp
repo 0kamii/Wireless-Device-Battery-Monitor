@@ -14,5 +14,15 @@ int main(){
     i.Feed(mac,sizeof(mac));assert(i.address==0x010203040506ULL);
     const uint8_t zero[]={0xAA,0x12,0x03,0,0x44,0};
     i.Feed(zero,sizeof(zero));assert(i.percent==0&&!i.charging);
+    // Hardware capture from JBL Charge 6 (PID 20E3)
+    Info c6;
+    const uint8_t c6pkt[]={
+        0xAA,0x12,0x04,0x00,0x42,0x20,0xE3,
+        0xAA,0x12,0x03,0x00,0x44,0x64,
+        0xAA,0x12,0x08,0x00,0x48,0x78,0x66,0xF3,0x39,0x04,0x48
+    };
+    c6.Feed(c6pkt,sizeof(c6pkt));
+    assert(c6.pid==charge6&&c6.percent==100&&!c6.charging&&c6.address==0x7866F3390448ULL);
+    assert(IsSupportedProduct(product)&&IsSupportedProduct(charge6)&&!IsSupportedProduct(0x1234));
     std::cout<<"JBL speaker protocol tests passed\n";
 }
