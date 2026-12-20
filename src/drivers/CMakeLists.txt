@@ -5,6 +5,7 @@ set(WB_PORTABLE_DRIVERS
     ajazz_ak992.cpp
     akg.cpp
     akko.cpp
+    akko_keyboard.cpp
     alienware.cpp
     arbiter.cpp
     areson.cpp
