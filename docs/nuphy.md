@@ -1,4 +1,4 @@
-# NuPhy WH80 (USB cable and Bluetooth)
+# NuPhy WH80 (USB cable, 2.4 GHz dongle and Bluetooth)
 
 Hardware tested with `19F5:A011`, firmware release `0116`, interface 1,
 usage `0001:0000`, unnumbered 64-byte input/output payloads (65 bytes in Windows HID caps).
@@ -25,7 +25,7 @@ Byte 3 is the low byte of the sum of bytes 4..63. Battery is byte 8:
 The native C++ driver returned **100%, charging** on the attached keyboard.
 Charging transitions and low/full boundaries have not been hardware tested;
 the official firmware notes describe WH80 readings in 10% increments.
-Receiver operation is outside this driver's scope.
+The 2.4 GHz dongle is covered in its own section below.
 
 ## Bluetooth
 
@@ -52,3 +52,29 @@ Regression test:
 g++ -std=c++17 tests/nuphy_driver_test.cpp src/drivers/nuphy.cpp -o build/nuphy_driver_test.exe
 build/nuphy_driver_test.exe
 ```
+
+## 2.4 GHz dongle (`19F5:8F01`)
+
+Hardware tested on one WH80 through its dongle (`NuPhy WH80 Dongle`, USB interface with usage
+`0001:0000`, unnumbered 64-byte reports, 65 bytes in Windows HID caps). The same `55`/`AA` framing as the
+cable is used, but the protocol was captured from the NuPhyIO web page with WebHID, not taken from its SDK.
+The page reads a block of the keyboard's configuration when it connects:
+
+```text
+request  55 05 00 76 36 40 00 00 ...        GetFunc (05), length 0x36, offset 0x40
+reply    AA 05 00 <sum> 36 40 00 00 ...     byte 3 = low byte of the sum of bytes 4..63
+```
+
+Reply **byte 40** is the battery percentage, 0 to 100. Evidence: the value matched the web page's battery
+icon (about 95 %), did not change when the backlight brightness was changed, and fell as the keyboard was
+used. Only this one read is sent. Unsolicited input reports starting `A0 10 00 28` (key telemetry) arrive on the
+same collection and are skipped by the reply check.
+
+Limits:
+
+- While the USB cable is plugged in, the byte reads 100 whatever the real level is. No charging flag has been
+  identified, so the driver reports none. Read the level with the cable unplugged.
+- The NuPhyIO `getBatteryState` query (`55 05 00 21 01 20`, used on the cable) was **not** tried on the dongle.
+- A sleeping keyboard may not answer; BatteryHub then keeps the last value dimmed.
+- Polling can keep or wake a sleeping keyboard. This has been seen with a once-a-minute poll but is not
+  confirmed as the cause, so use the idle-pause option if the keyboard wakes by itself.
