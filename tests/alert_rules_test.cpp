@@ -134,11 +134,11 @@ int main() {
     {   // "Fully charged" (PR #3946)
         DeviceStatus d;
         d.charging = true;
-        bool warned = false;
+        ChargeLatch warned;
         d.percent = 100;
-        assert(!ShouldNotifyCharged(d, -1, warned) && warned);   // already full when first seen
+        assert(!ShouldNotifyCharged(d, -1, warned) && warned.warned);   // already full when first seen
         d.charging = false; d.percent = 99;
-        assert(!ShouldNotifyCharged(d, 100, warned) && !warned);  // unplugged: re-armed
+        assert(!ShouldNotifyCharged(d, 100, warned) && !warned.warned);  // unplugged: re-armed
         d.charging = true; d.percent = 98;
         assert(!ShouldNotifyCharged(d, 99, warned));
         d.percent = 100;
@@ -154,5 +154,60 @@ int main() {
         assert(!ShouldNotifyCharged(d, 99, warned));              // stale reading
     }
 
+    {   // Explicit power can finish below 100%, or stay charging at 100%.
+        DeviceStatus d;
+        d.batteryBand = BatteryBand::Normal;
+        d.percent = 100;
+        d.chargeKnown = d.charging = true;
+        ChargeLatch cycle;
+        assert(!d.FullyCharged() && !ShouldNotifyCharged(d, 99, cycle));
+        d.charging = d.chargeKnown = false;
+        assert(d.PowerPending() && !ShouldNotifyCharged(d, 100, cycle));
+        d.MissedPowerReport();
+        assert(d.percent == -1 && !d.BatteryWarning() && !ShouldNotifyCharged(d, 100, cycle));
+        d.percent = 100;
+        d.chargeKnown = d.full = true;
+        assert(d.FullyCharged() && ShouldNotifyCharged(d, -1, cycle));
+        assert(!ShouldNotifyCharged(d, 100, cycle));
+        d.full = false;
+        assert(!ShouldNotifyCharged(d, 100, cycle));  // unplugged
+        d.percent = 98;
+        d.charging = true;
+        assert(!ShouldNotifyCharged(d, 100, cycle));
+        d.charging = false;
+        d.full = true;
+        assert(d.FullyCharged() && ShouldNotifyCharged(d, 98, cycle));
+        ChargeLatch startup;
+        assert(!ShouldNotifyCharged(d, -1, startup));
+    }
+    {
+        DeviceStatus d;
+        d.percent = 5;
+        d.batteryBand = BatteryBand::Critical;
+        LowLatch levels;
+        bool low = false, limit = true;
+        assert(d.PowerPending() && !d.BatteryWarning());
+        assert(!ShouldNotifyChargeLimit(d, 80, 79, limit) && limit);
+        assert(!ShouldNotify(d, 20, low) && EvaluateLow(d, 20, levels) == LowAlert::None);
+        d.chargeKnown = true;
+        assert(d.BatteryWarning() && ShouldNotify(d, 20, low));
+        assert(EvaluateLow(d, 20, levels) == LowAlert::Emergency);
+        d.chargeKnown = false;
+        assert(!ShouldNotify(d, 20, low) && low);
+        assert(EvaluateLow(d, 20, levels) == LowAlert::None && levels.emergency);
+        d.chargeKnown = d.charging = true;
+        assert(!d.BatteryWarning() && !ShouldNotify(d, 20, low) && !low);
+        assert(EvaluateLow(d, 20, levels) == LowAlert::None && !levels.emergency);
+        d.charging = false;
+        d.full = true;
+        assert(!d.BatteryWarning() && !ShouldNotify(d, 20, low));
+        assert(EvaluateLow(d, 20, levels) == LowAlert::None);
+        d.MissedPowerReport();
+        assert(!d.charging && !d.full && !d.chargeKnown && d.percent == -1);
+        DeviceStatus legacy;
+        legacy.percent = 10;
+        legacy.MissedPowerReport();
+        assert(legacy.percent == 10);
+    }
     std::puts("Smart Battery Alerts policy tests passed");
 }

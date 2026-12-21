@@ -502,7 +502,11 @@ std::wstring BugDeviceLine(const DeviceStatus& d) {
     if (d.percent >= 0) s += L" " + std::to_wstring(d.percent) + L"%";
     else if (!d.levelText.empty()) s += L" " + d.levelText;
     else s += L" no level";
-    if (d.charging) s += L" charging";
+    if (d.connected && !d.asleep && d.percent >= 0) {
+        if (d.FullyCharged()) s += L" fully charged";
+        else if (d.charging) s += L" charging";
+        if (const auto* warning = d.BatteryWarning()) s += L" " + std::wstring(warning);
+    }
     if (d.asleep) s += L" asleep";
     if (!d.connected) s += L" off";
     return s;

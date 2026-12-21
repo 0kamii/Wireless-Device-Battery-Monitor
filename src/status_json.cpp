@@ -1,4 +1,5 @@
 #include "status_json.h"
+#include "power_json.h"
 
 #include <windows.h>
 
@@ -77,10 +78,14 @@ std::string BuildStatusJson(const std::vector<StatusDevice>& devices, const std:
         out += ", \"via\": " + JsonQuote(d.via);
         out += ", \"percent\": " + std::to_string(shown);
         out += std::string(", \"live\": ") + Bool(d.percent >= 0);
-        out += std::string(", \"charging\": ") + Bool(d.charging);
+        out += std::string(", \"charging\": ") + Bool(power_json::Charging(d));
         out += std::string(", \"asleep\": ") + Bool(d.asleep);
         out += std::string(", \"connected\": ") + Bool(d.connected);
-        out += std::string(", \"low\": ") + Bool(!d.charging && shown >= 0 && shown <= lowThreshold);
+        bool low = !d.charging && shown >= 0 && shown <= lowThreshold;
+        if (d.batteryBand != BatteryBand::Unreported)
+            low = low && power_json::Fresh(d) && d.chargeKnown && !d.full;
+        out += std::string(", \"low\": ") + Bool(low);
+        out += power_json::Fields(d, " ");
         out += ", \"levelText\": " + JsonQuote(d.levelText);
         out += ", \"detail\": " + JsonQuote(d.detail);
         out += ", \"millivolts\": " + std::to_string(d.millivolts);

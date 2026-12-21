@@ -19,6 +19,9 @@ struct StatusDevice {
     bool charging   = false;
     bool asleep     = false;  // percent is the last known value, the device is sleeping
     bool connected  = true;
+    BatteryBand batteryBand = BatteryBand::Unreported;
+    bool chargeKnown = false;
+    bool full = false;
 };
 
 // Stable machine-readable device kind: "headset", "mouse", "keyboard", "gamepad", "phone", "other".

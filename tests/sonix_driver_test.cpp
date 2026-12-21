@@ -73,6 +73,7 @@ int main() {
         assert(ctx.out.size() == 1 && ctx.out[0].percent == 73);
         assert(ctx.out[0].key == L"sonix:" + Hex4(id.first) + L":" + Hex4(id.second));
         assert(ctx.out[0].name == L"Keyboard" && ctx.out[0].graceSec == 1800);
+        assert(ctx.out[0].batteryBand == BatteryBand::Unreported && !ctx.out[0].chargeKnown);
         PollSonix(ctx); assert(opens == 1 && writes == 1);
     }
     // RSQ_20055_2.4G reports SONiX FF60:0061 on MI_01 only.
@@ -190,9 +191,67 @@ int main() {
     assert(flow.out.size() == 1 && flow.out[0].percent == 64 && flow.out[0].key == L"sonix:388D:0002");
     flow = pollFlow({lf2(0xFF, 0)});  // no reading yet: shown without a level
     assert(flow.out.size() == 1 && flow.out[0].percent == -1);
+    auto checksum = [](std::vector<BYTE> r) {
+        unsigned sum = 0;
+        for (int i = 0; i < 31; ++i) sum += r[i];
+        r[31] = (BYTE)sum;
+        return r;
+    };
+    auto power = [&](BYTE level, BYTE code) {
+        auto r = lf2(level, 1);
+        r[9] = 0x50; r[10] = 1; r[11] = code;
+        r[12] = level <= 5 ? 2 : level <= 20 ? 1 : 0;
+        return checksum(r);
+    };
+    for (BYTE level : {0, 5, 6, 20, 21, 100}) {
+        for (BYTE code : {0, 0x64, 0x65, 0x66}) {
+            flow = pollFlow({power(level, code)});
+            assert(flow.out.size() == 1 && flow.out[0].percent == level);
+            auto& status = flow.out[0];
+            assert(status.batteryBand == (level <= 5 ? BatteryBand::Critical :
+                   level <= 20 ? BatteryBand::Low : BatteryBand::Normal));
+            assert(status.chargeKnown == (code != 0));
+            assert(status.charging == (code == 0x64) && status.full == (code == 0x66));
+        }
+    }
+    // Fresh polls cannot inherit charging/full/band evidence from an earlier response.
+    for (auto r : {lf2(100, 1), lf2(0xFF, 0)}) {
+        flow = pollFlow({r});
+        assert(flow.out.size() == 1 && !flow.out[0].chargeKnown);
+        assert(!flow.out[0].charging && !flow.out[0].full);
+        assert(flow.out[0].batteryBand == BatteryBand::Unreported);
+    }
+    // Malformed or unsupported telemetry is ignored without classifying the receiver as stock.
+    for (int fault = 0; fault < 12; ++fault) {
+        auto r = power(50, 0x64);
+        if (fault == 0) r[9] = 0x51;
+        if (fault == 1) r[10] = 2;
+        if (fault == 2) r[11] = 1;
+        if (fault == 3) r[12] = 1;
+        if (fault == 4) r[13] = 1;
+        if (fault == 5) r[30] = 1;
+        if (fault == 6) { r[3] = 0xFF; r[4] = 0; }
+        if (fault == 7) r[8] = 2;
+        if (fault == 8) r[5] = 'X';
+        if (fault == 9) r[4] = 0;
+        if (fault == 10) r[3] = 101;
+        r = checksum(r);
+        if (fault == 11) r.resize(16);
+        assert(pollFlow({r}).out.empty() && writes == 2);
+        flow = pollFlow({lf2(50, 1)});
+        assert(flow.out.size() == 1 && !flow.out[0].chargeKnown && !flow.out[0].charging);
+        // Invalid telemetry followed by a valid response in the same read loop is accepted.
+        flow = pollFlow({r, power(5, 0x66)});
+        assert(flow.out.size() == 1 && flow.out[0].full && flow.out[0].percent == 5 && writes == 1);
+    }
     auto badSum = lf2(50, 1); badSum[31] ^= 1;
     assert(pollFlow({badSum}).out.empty());
     assert(pollFlow({lf2(50, 1)}, false).out.empty() && opens == 0);  // cable: not the receiver
+    // The full request echo also suppresses probes until the receiver is unplugged.
+    std::vector<BYTE> echo(32, 0); echo[0] = 0x20; echo[1] = 1; echo[31] = 0x21;
+    assert(pollFlow({echo}).out.empty() && writes == 1);
+    assert(pollFlow({power(50, 0x64)}).out.empty() && opens == 0);
+    pollFlow({}, false);
     // Stock firmware echoes the request without the LF2 signature: never a level, and not asked again.
     assert(pollFlow({{0x20, 1, 0, 73}}).out.empty() && writes == 1);
     assert(pollFlow({lf2(50, 1)}).out.empty() && opens == 0);

@@ -6,6 +6,9 @@
 
 enum class DeviceKind { Other, Mouse, Headset, Keyboard, Gamepad, Phone, Microphone, Speaker };
 
+// A device's own severity band is independent of the configured alert threshold.
+enum class BatteryBand { Unreported, Normal, Low, Critical };
+
 // One battery of a device with several, e.g. the left earbud, the right one and the case (PR #3946).
 struct BatteryComponent {
     std::wstring name;      // L"Left", L"Right", L"Case", ...
@@ -42,6 +45,37 @@ struct DeviceStatus {
     // vendor drivers and Windows' Bluetooth battery service; also used to disconnect idle controllers.
     std::wstring btContainer;
     bool showLastBatteryOffline = false;  // show the last reading, dimmed, when the receiver reports no link
+    BatteryBand batteryBand = BatteryBand::Unreported;
+    bool chargeKnown = false;  // explicit power information, including a confirmed on-battery state
+
+    bool FullyCharged() const {
+        return full || (!chargeKnown && charging && percent >= 100);
+    }
+
+    bool PowerPending() const {
+        return batteryBand != BatteryBand::Unreported && !chargeKnown;
+    }
+
+    bool OnExternalPower() const { return charging || full; }
+
+    // History has one bit to delimit discharge segments. A completed charge on
+    // external power still breaks the segment, even though the bolt is off.
+    bool HistoryOnPower() const { return charging || (chargeKnown && full); }
+
+    const wchar_t* BatteryWarning() const {
+        if (!connected || asleep || percent < 0 || !chargeKnown || OnExternalPower()) return nullptr;
+        if (batteryBand == BatteryBand::Critical) return L"Battery critically low";
+        if (batteryBand == BatteryBand::Low) return L"Low battery";
+        return nullptr;
+    }
+
+    // Keep the last band only as provenance for a cached level. With no live percent
+    // it must not be emitted as telemetry or used to assert a current warning.
+    void MissedPowerReport() {
+        if (batteryBand == BatteryBand::Unreported) return;
+        percent = -1;
+        charging = full = chargeKnown = false;
+    }
 };
 
 // Drops repeats of the same device. Two nodes can describe one physical device (a mouse behind its

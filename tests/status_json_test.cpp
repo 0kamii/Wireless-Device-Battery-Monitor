@@ -105,6 +105,43 @@ void TestPaths() {
     assert(IsoTimestampNow().size() == 20 && IsoTimestampNow().back() == 'Z');
 }
 
+void TestPowerReports() {
+    StatusDevice d = Make(DeviceKind::Keyboard, L"Flow 2", 5);
+    auto json = [&]() { return BuildStatusJson({d}, "snapshot", 20, "x"); };
+    assert(!Has(json(), "batteryBand"));
+    assert(!Has(json(), "chargeState"));
+    d.batteryBand = BatteryBand::Critical;
+    assert(Has(json(), "\"batteryBand\": \"critical\""));
+    assert(Has(json(), "\"chargeState\": \"unknown\""));
+    assert(Has(json(), "\"low\": false"));
+    d.chargeKnown = true;
+    assert(Has(json(), "\"chargeState\": \"on_battery\""));
+    assert(Has(json(), "\"low\": true"));
+    d.charging = true;
+    assert(Has(json(), "\"chargeState\": \"charging\""));
+    assert(Has(json(), "\"low\": false"));
+    d.charging = false;
+    d.full = true;
+    assert(Has(json(), "\"chargeState\": \"complete\""));
+    assert(Has(json(), "\"low\": false"));
+    d.full = false;
+    d.batteryBand = BatteryBand::Low;
+    assert(Has(json(), "\"batteryBand\": \"low\""));
+    d.batteryBand = BatteryBand::Normal;
+    assert(Has(json(), "\"batteryBand\": \"normal\""));
+    d.charging = true;
+    for (int stale = 0; stale < 3; ++stale) {
+        d.asleep = stale == 0;
+        d.connected = stale != 1;
+        d.percent = stale == 2 ? -1 : 5;
+        d.lastPct = 5;
+        assert(!Has(json(), "batteryBand"));
+        assert(!Has(json(), "chargeState"));
+        assert(Has(json(), "\"charging\": false"));
+        assert(Has(json(), "\"low\": false"));
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -117,6 +154,7 @@ int main() {
     TestUtf8();
     TestTwoDevices();
     TestPaths();
+    TestPowerReports();
     std::puts("Status JSON tests passed");
     return 0;
 }

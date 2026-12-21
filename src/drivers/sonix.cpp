@@ -21,6 +21,9 @@
 // answers the same 20 01 request with a full 32-byte reply:
 //   [20 01 00 level status 'L' 'F' '2' 01 ... sum]  status 1 = level valid (0% is a real reading),
 //   status 0 with level FF = no reading yet; byte 31 = byte sum of bytes 0..30.
+//   r2 reserves 9..30 as zeros. r3 uses 9..12 for 'P', 1, power, band. Power is unknown (0),
+//   charging (64h), on battery (65h) or complete (66h). Band is normal (0), low (1), critical (2).
+//   The percentage and the charge controller's completion indication are independent.
 // The receiver is told apart from the cable (same USB id) by its extra interface-0 collection
 // (usage page 1, usage 0, 64-byte reports, no feature report).
 // AJAZZ AK820 Max Plus on the 0C45:FEFE dongle (issue #2854, tested by the reporter) echoes 20 01 with
@@ -148,7 +151,7 @@ bool QueryDeviceInfo(HidDev& d, int& level, bool& charging) {
 enum class Flow2 { Level, NoReading, Stock, Silent };
 
 // One LF2-v1 query. A stock-firmware echo (no LF2 signature) ends it at once.
-Flow2 QueryFlow2(HidDev& d, int& level) {
+Flow2 QueryFlow2(HidDev& d, DeviceStatus& status) {
     std::vector<BYTE> req(1 + kLen, 0);
     req[1] = 0x20;
     req[2] = 0x01;
@@ -164,11 +167,34 @@ Flow2 QueryFlow2(HidDev& d, int& level) {
         int n = d.Read(r, left);
         if (n < 0) return Flow2::Silent;
         if (n < 4 || r[0] != 0x20 || r[1] != 0x01 || r[2] != 0x00) continue;
-        if (n != (int)kLen || r[5] != 'L' || r[6] != 'F' || r[7] != '2' || r[8] != 1) return Flow2::Stock;
+        // Only a stock echo is evidence for suppressing future probes. Truncated LF2
+        // telemetry and unsupported versions must remain retryable.
+        if (n == 4) return Flow2::Stock;
+        if (n != (int)kLen) continue;
+        if (r[5] != 'L' || r[6] != 'F' || r[7] != '2') {
+            if (r == std::vector<BYTE>(req.begin() + 1, req.end())) return Flow2::Stock;
+            continue;
+        }
+        if (r[8] != 1) continue;
         if (r[31] != Sum(r, 0, 31)) continue;
-        if (r[4] == 0 && r[3] == 0xFF) return Flow2::NoReading;
+        const bool legacy = std::all_of(r.begin() + 9, r.begin() + 31, [](BYTE b) { return b == 0; });
+        if (r[4] == 0 && r[3] == 0xFF) {
+            if (legacy) return Flow2::NoReading;
+            continue;
+        }
         if (r[4] != 1 || r[3] > 100) continue;
-        level = r[3];
+        if (!legacy) {
+            if (r[9] != 0x50 || r[10] != 1 ||
+                (r[11] != 0 && r[11] != 0x64 && r[11] != 0x65 && r[11] != 0x66) ||
+                r[12] != (r[3] <= 5 ? 2 : r[3] <= 20 ? 1 : 0) ||
+                !std::all_of(r.begin() + 13, r.begin() + 31, [](BYTE b) { return b == 0; })) continue;
+            status.batteryBand = r[12] == 2 ? BatteryBand::Critical :
+                                 r[12] == 1 ? BatteryBand::Low : BatteryBand::Normal;
+            status.chargeKnown = r[11] != 0;
+            status.charging = r[11] == 0x64;
+            status.full = r[11] == 0x66;
+        }
+        status.percent = r[3];
         return Flow2::Level;
     }
 }
@@ -198,21 +224,19 @@ void PollFlow2Receiver(PollContext& ctx) {
         }
         HidDev d;
         if (!d.Open(*c)) continue;
-        int level = -1;
-        Flow2 got = QueryFlow2(d, level);
-        if (got == Flow2::Silent) got = QueryFlow2(d, level);  // the first request after idle can be lost
+        DeviceStatus s;
+        Flow2 got = QueryFlow2(d, s);
+        if (got == Flow2::Silent) got = QueryFlow2(d, s);  // the first request after idle can be lost
         if (got == Flow2::Stock) {
             seen[c->path] = true;
             continue;
         }
         if (got == Flow2::Silent) continue;
-        DeviceStatus s;
         s.key = L"sonix:388D:0002";
         s.name = L"Lofree Flow 2";
         s.kind = DeviceKind::Keyboard;
         s.via = L"2.4 GHz receiver";
         s.graceSec = 1800;  // keep the last reading while the keyboard sleeps
-        if (got == Flow2::Level) s.percent = level;
         ctx.Add(s, vid, pid);
         break;
     }

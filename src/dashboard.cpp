@@ -209,16 +209,19 @@ void PaintOverview(HWND w, HDC dc, const RECT& area, int64_t now) {
         if (!d.connected) {
             statusStr = T(L"Disconnected");
             statusColor = P().muted;
-        } else if (d.full || (d.charging && d.percent >= 100)) {
-            statusStr = T(L"Fully charged ✓");
-            statusColor = P().green;
-        } else if (d.charging) {
-            statusStr = T(L"Charging ⚡");
-            statusColor = P().blue;
         } else if (d.asleep) {
             statusStr = T(L"Sleeping");
             statusColor = P().orange;
-        } else if (d.percent >= 0 && d.percent <= 20) {
+        } else if (d.percent >= 0 && d.FullyCharged()) {
+            statusStr = T(L"Fully charged ✓");
+            statusColor = P().green;
+        } else if (d.percent >= 0 && d.charging) {
+            statusStr = T(L"Charging ⚡");
+            statusColor = P().blue;
+        } else if (const auto* warning = d.BatteryWarning()) {
+            statusStr = T(warning);
+            statusColor = P().red;
+        } else if (!d.PowerPending() && d.percent >= 0 && d.percent <= 20) {
             statusStr = T(L"Low battery");
             statusColor = P().red;
         } else if (d.percent >= 0) {
@@ -240,7 +243,9 @@ void PaintOverview(HWND w, HDC dc, const RECT& area, int64_t now) {
 
         // Battery level display
         int pct = d.percent;
-        COLORREF pctColor = (!d.charging && pct >= 0 && pct <= 20) ? P().red : (d.charging ? P().blue : P().text);
+        const bool current = d.connected && !d.asleep && pct >= 0;
+        const bool low = current && !d.OnExternalPower() && !d.PowerPending() && pct <= 20;
+        COLORREF pctColor = low ? P().red : (current && d.OnExternalPower() ? P().blue : P().text);
         SelectObject(dc, g_fontValue);
         std::wstring pctStr = pct >= 0 ? (std::to_wstring(pct) + L"%") : L"—";
         RECT pctRect{ left + Ui(w, 20), top + Ui(w, 58), left + Ui(w, 100), top + Ui(w, 94) };
@@ -248,7 +253,8 @@ void PaintOverview(HWND w, HDC dc, const RECT& area, int64_t now) {
 
         // Progress bar
         RECT barRect{ left + Ui(w, 105), top + Ui(w, 70), left + cardW - Ui(w, 110), top + Ui(w, 82) };
-        COLORREF barFill = d.charging ? P().blue : (pct <= 20 ? P().red : (pct <= 35 ? P().orange : P().green));
+        COLORREF barFill = current && d.OnExternalPower() ? P().blue :
+                           (low ? P().red : (current && !d.PowerPending() && pct <= 35 ? P().orange : P().green));
         DrawProgressBar(dc, barRect, std::max(0, pct), barFill, P().grid);
 
         // Sparkline history graph on right
@@ -273,13 +279,22 @@ void PaintOverview(HWND w, HDC dc, const RECT& area, int64_t now) {
         }
 
         // Drain rate & remaining runtime summary
-        auto drain = battery_intelligence::CalculateDrainRate(d.key, d.name, samples, d.percent, d.charging, now);
+        auto drain = d.connected && !d.asleep && d.percent >= 0 && !d.PowerPending() && !d.full
+                         ? battery_intelligence::CalculateDrainRate(d.key, d.name, samples, d.percent, d.charging, now)
+                         : battery_intelligence::DrainRateResult{};
+        if (drain.statusReason.empty() && !drain.hasData)
+            drain.statusReason = T(d.connected && !d.asleep && d.percent >= 0 && d.FullyCharged()
+                                       ? L"Fully charged ✓" : L"Reading unavailable");
         std::wstring statsLine;
         if (drain.hasData) {
             statsLine = TF(L"Drain: {rate} · Remaining: ~{hrs} h", {
                 { L"rate", drain.rateLabel },
                 { L"hrs", std::to_wstring(static_cast<int>(std::round(drain.hoursRemaining))) }
             });
+        } else if (!current || d.PowerPending()) {
+            statsLine = T(L"Reading unavailable");
+        } else if (d.FullyCharged()) {
+            statsLine = T(L"Fully charged ✓");
         } else if (d.charging) {
             statsLine = T(L"Currently charging · Runtime estimate paused");
         } else {
@@ -306,7 +321,12 @@ void PaintDetails(HWND w, HDC dc, const RECT& area, int64_t now) {
 
     const auto& d = g_devices[g_selectedDeviceIndex];
     auto samples = g_store.For(d.key, now - 86400 * 30, now);
-    auto drain = battery_intelligence::CalculateDrainRate(d.key, d.name, samples, d.percent, d.charging, now);
+    auto drain = d.connected && !d.asleep && d.percent >= 0 && !d.PowerPending() && !d.full
+                     ? battery_intelligence::CalculateDrainRate(d.key, d.name, samples, d.percent, d.charging, now)
+                     : battery_intelligence::DrainRateResult{};
+    if (drain.statusReason.empty() && !drain.hasData)
+        drain.statusReason = T(d.connected && !d.asleep && d.percent >= 0 && d.FullyCharged()
+                                   ? L"Fully charged ✓" : L"Reading unavailable");
     auto fullRun = battery_intelligence::EstimateFullChargeRuntime(d.key, samples, now);
     auto health = battery_intelligence::GetBatteryHealth(d.key, d);
     auto chargeList = battery_intelligence::GetChargingHistory(d.key);
@@ -325,14 +345,20 @@ void PaintDetails(HWND w, HDC dc, const RECT& area, int64_t now) {
 
     SelectObject(dc, g_fontRegular);
     std::wstring sub = T(d.via) + L"  •  " + (d.connected ? T(L"Connected") : T(L"Disconnected")) +
-                       (d.charging ? (L"  •  " + std::wstring(T(L"Charging ⚡"))) : L"");
+                       (d.connected && !d.asleep && d.percent >= 0
+                            ? (d.FullyCharged() ? L"  •  " + std::wstring(T(L"Fully charged ✓"))
+                                               : (d.charging ? L"  •  " + std::wstring(T(L"Charging ⚡")) : L""))
+                            : L"");
+    if (const auto* warning = d.BatteryWarning()) sub += L"  •  " + std::wstring(T(warning));
     RECT subRect{ headCard.left + Ui(w, 18), y + Ui(w, 50), headCard.right - Ui(w, 160), y + Ui(w, 75) };
     Text(dc, sub, subRect, P().muted);
 
     // Large battery %
     SelectObject(dc, g_fontTitle);
     std::wstring pctStr = d.percent >= 0 ? (std::to_wstring(d.percent) + L"%") : L"—";
-    COLORREF pctColor = d.charging ? P().blue : (d.percent <= 20 ? P().red : P().text);
+    const bool current = d.connected && !d.asleep && d.percent >= 0;
+    COLORREF pctColor = current && d.OnExternalPower() ? P().blue :
+                        (current && !d.PowerPending() && d.percent <= 20 ? P().red : P().text);
     RECT bigPctRect{ headCard.right - Ui(w, 140), y + Ui(w, 14), headCard.right - Ui(w, 18), y + Ui(w, 75) };
     Text(dc, pctStr, bigPctRect, pctColor, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
 

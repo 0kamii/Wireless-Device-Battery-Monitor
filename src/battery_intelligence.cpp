@@ -41,6 +41,7 @@ struct ActiveCharge {
     int startPercent = -1;
     int lastPercent = -1;
     bool reportedFull = false;
+    bool explicitPower = false;
 };
 
 std::map<std::wstring, ActiveCharge> g_activeCharges;
@@ -272,13 +273,15 @@ void ObserveDevice(const DeviceStatus& s, int64_t now) {
             c.lastTime = now;
             c.startPercent = s.percent >= 0 ? s.percent : 0;
             c.lastPercent = c.startPercent;
-            c.reportedFull = s.full || s.percent >= 100;
+            c.reportedFull = s.FullyCharged();
+            c.explicitPower = s.chargeKnown;
             g_activeCharges[s.key] = c;
         } else {
             // Ongoing charge session
             itCharge->second.lastTime = now;
             if (s.percent >= 0) itCharge->second.lastPercent = s.percent;
-            if (s.full || s.percent >= 100) itCharge->second.reportedFull = true;
+            if (s.FullyCharged()) itCharge->second.reportedFull = true;
+            if (s.chargeKnown) itCharge->second.explicitPower = true;
         }
     } else {
         if (itCharge != g_activeCharges.end()) {
@@ -294,7 +297,8 @@ void ObserveDevice(const DeviceStatus& s, int64_t now) {
                 sess.startPercent = c.startPercent;
                 sess.endPercent = s.percent >= 0 ? s.percent : c.lastPercent;
                 sess.durationMinutes = static_cast<int>(durSec / 60);
-                sess.completed = c.reportedFull || sess.endPercent >= 98 || s.full;
+                sess.completed = c.reportedFull || s.full ||
+                                 (!c.explicitPower && !s.chargeKnown && sess.endPercent >= 98);
                 g_chargingSessions.push_back(sess);
                 if (g_chargingSessions.size() > kMaxChargingSessions) {
                     g_chargingSessions.erase(g_chargingSessions.begin());

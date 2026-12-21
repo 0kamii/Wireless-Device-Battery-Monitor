@@ -256,7 +256,7 @@ struct TrayEntry {
     ULONGLONG lastReadingTick = 0;  // last confirmed battery sample (PR #2143), for "Last reading: 5 min ago"
     bool added = false;
     bool lowWarned = false;
-    bool chargedWarned = false;  // "fully charged" already shown during this charge (PR #3946)
+    alerts::ChargeLatch chargeAlert;
     int missStreak = 0;      // consecutive polls the device was missing from (PR #303)
     bool limitWarned = false;  // "unplug at 80%" already shown during this charge
     bool shortWarned = false;  // "charge today" already shown during this discharge
@@ -940,19 +940,20 @@ std::wstring StatusText(const TrayEntry& e) {
     else if (e.lastPct >= 0) t = TF(L"{percent}% (last known)", { { L"percent", std::to_wstring(e.lastPct) } });
     else t = T(L"unknown");
     if (!s.detail.empty() && s.percent >= 0) t += L" (" + s.detail + L")";
-    if (s.full || (s.charging && s.percent >= 100)) t += std::wstring(L", ") + T(L"fully charged");
+    if (s.FullyCharged()) t += std::wstring(L", ") + T(L"fully charged");
     else if (int mins = s.charging ? charge::MinutesToFull(e.charge, (int64_t)time(nullptr)) : -1; mins > 0)
         t += std::wstring(L", ") + T(L"charging") + L", " + TF(L"full in {time}", { { L"time", ApproxMinutes(mins) } });
     else if (s.charging) t += std::wstring(L", ") + T(L"charging");
+    else if (const auto* warning = s.BatteryWarning()) t += std::wstring(L", ") + T(warning);
     if (s.asleep) t += std::wstring(L", ") + T(L"asleep");
     if (!s.note.empty() && s.percent < 0) t += std::wstring(L", ") + T(s.note);
     const ChargeRecord& c = e.chargeRecord;
-    if (c.since && !s.charging && !s.full) {
+    if (c.since && !s.OnExternalPower() && !s.PowerPending()) {
         ULONGLONG now = NowSec(), age = now > c.since ? now - c.since : 0;
         if (g_trackSince) t += L", " + TF(L"{time} since charge", { { L"time", Duration(age) } });
         if (g_trackAwake) t += L", " + TF(L"~{time} awake", { { L"time", Duration(c.awakeSec) } });
     }
-    if (g_trackEmpty && g_recordHistory && !device_prefs::BatteryOnly(s.key) && !s.charging && !s.full) {
+    if (g_trackEmpty && g_recordHistory && !device_prefs::BatteryOnly(s.key) && !s.OnExternalPower() && !s.PowerPending()) {
         std::wstring left = battery_history::TimeToEmpty(s.key);  // the "Battery history" estimate
         if (!left.empty()) t += L", " + TF(L"{time} to empty", { { L"time", left } });
     }
@@ -1440,9 +1441,9 @@ void ApplyEntry(TrayEntry& e) {
     int shown = DisplayBatteryPercent(e);
     bool dim = (!s.connected && shown >= 0) || ShouldDim(s) || IsStale(e);
     // Fully charged on power: the normal green bar instead of the blue charging one.
-    bool charging = s.connected && !s.asleep && s.charging && !s.full && shown < 100;
+    bool charging = s.connected && !s.asleep && s.charging && !s.FullyCharged();
     Accent accent = AccentFor(s);
-    const int warn = device_prefs::WarnLevel(s.key);
+    const int warn = s.PowerPending() || s.full ? -1 : device_prefs::WarnLevel(s.key);
     // A coarse level ("Full", "Medium") is drawn as its first letter, never as a made-up number.
     const std::wstring label = s.connected && s.percent >= 0 ? coarse_level::IconLabel(T(s.levelText)) : std::wstring();
     std::wstring sig = L"w" + std::to_wstring(warn) + L"|" + std::to_wstring(shown) + label + (charging ? L"c" : L"") + (dim ? L"d" : L"") + (g_lightTaskbar ? L"l" : L"k") +
@@ -1529,7 +1530,7 @@ void UpdateWidget() {
         } else if (e->st.percent >= 0) {
             // Never present a prediction as a live measurement for asleep, charging or full devices.
             if (g_runtimeWidget && g_recordHistory && !batteryOnly && !e->st.asleep &&
-                !e->st.charging && !e->st.full)
+                !e->st.OnExternalPower() && !e->st.PowerPending())
                 it.text = battery_history::EstimatedRuntimeText(e->st.key);
             // Insufficient, stale or otherwise unavailable estimates keep the normal battery readout.
             if (it.text.empty()) it.text = T(e->st.levelText);
@@ -1543,9 +1544,10 @@ void UpdateWidget() {
             }
         }
         it.charging = !offline && !e->st.asleep && e->st.charging;
-        it.full = !offline && (e->st.full || (e->st.charging && it.percent >= 100));
+        it.full = !offline && !e->st.asleep && e->st.FullyCharged();
         it.dim = (offline && it.percent >= 0) || ShouldDim(e->st) || IsStale(*e);
-        it.low = !offline && !it.charging && it.percent >= 0 && it.percent <= device_prefs::WarnLevel(e->st.key);
+        it.low = !offline && !it.charging && !it.full && !e->st.PowerPending() &&
+                 it.percent >= 0 && it.percent <= device_prefs::WarnLevel(e->st.key);
         it.bluetooth = e->st.via == L"Bluetooth";
         it.wirelessLink = !offline && e->st.via.rfind(L"2.4 GHz", 0) == 0;
         it.link = offline ? 0 : ConnectionKind(e->st.via);
@@ -1565,12 +1567,13 @@ void UpdateWidget() {
                 if (!e->st.detail.empty() && e->st.percent >= 0) parts.push_back(e->st.detail);
                 if (it.full) parts.push_back(T(L"fully charged"));
                 else if (it.charging) parts.push_back(T(L"charging"));
+                else if (const auto* warning = e->st.BatteryWarning()) parts.push_back(T(warning));
                 if (e->st.asleep) parts.push_back(T(L"asleep"));
             }
             for (const auto& p : parts) it.status += (it.status.empty() ? L"" : L", ") + p;
             if (!it.status.empty()) it.status[0] = towupper(it.status[0]);
         }
-        if (!offline && !e->st.charging && !batteryOnly) {
+        if (!offline && !e->st.OnExternalPower() && !e->st.PowerPending() && !batteryOnly) {
             it.hoursLeft = battery_history::HoursRemaining(e->st.key);
             it.hoursLeftText = battery_history::RemainingText(e->st.key);
             if (it.hoursLeft < 0) {  // not enough for the estimate yet: a rough one, marked as approximate
@@ -1580,7 +1583,8 @@ void UpdateWidget() {
             }
             if (!it.hoursLeftText.empty()) it.info.push_back(std::wstring(T(L"Estimated time to empty")) + L": " + it.hoursLeftText);
         }
-        if (const ChargeRecord& c = e->chargeRecord; !offline && c.since && !e->st.charging && !e->st.full) {
+        if (const ChargeRecord& c = e->chargeRecord; !offline && c.since &&
+            !e->st.OnExternalPower() && !e->st.PowerPending()) {
             ULONGLONG now = NowSec(), age = now > c.since ? now - c.since : 0;
             if (g_trackSince) it.info.push_back(std::wstring(T(L"Time since charge")) + L": " + Duration(age));
             if (g_trackAwake) it.info.push_back(std::wstring(T(L"Awake time (rough)")) + L": ~" + Duration(c.awakeSec));
@@ -1625,6 +1629,9 @@ StatusDevice ToStatus(const DeviceStatus& s, int lastPct) {
     d.lastPct = lastPct;
     d.millivolts = s.millivolts;
     d.charging = s.charging;
+    d.full = s.full;
+    d.chargeKnown = s.chargeKnown;
+    d.batteryBand = s.batteryBand;
     d.asleep = s.asleep;
     d.connected = s.connected;
     return d;
@@ -1653,6 +1660,7 @@ constexpr ULONGLONG kIdlePctMaxAgeMs = 12ull * 60 * 60 * 1000;
 std::map<std::wstring, voltage_charge::State> g_voltageCharge;
 
 void SmoothCharging(DeviceStatus& s) {
+    if (s.batteryBand != BatteryBand::Unreported) return;  // preserve the reported level and its band together
     if (s.percent < 0 || s.name.empty() || s.name.find(L"wireless device") != std::wstring::npos) return;
     ULONGLONG now = GetTickCount64();
     if (s.percentFromVoltage) {
@@ -1868,6 +1876,10 @@ void OnResults(std::vector<DeviceStatus>& results) {
             }
         }
         const int previousPercent = e.st.connected && !e.st.asleep ? e.st.percent : -1;  // the last fresh reading
+        if (s.percent < 0 && e.st.batteryBand != BatteryBand::Unreported) {
+            s.batteryBand = e.st.batteryBand;
+            s.MissedPowerReport();
+        }
         e.st = s;
         if (s.percent >= 0) e.lastPct = s.percent;
         if (reading_freshness::Confirmed(s.percent, s.connected, s.asleep)) e.lastReadingTick = GetTickCount64();
@@ -1882,16 +1894,21 @@ void OnResults(std::vector<DeviceStatus>& results) {
         e.lowWarned = latch.low;
         bool notify = low != alerts::LowAlert::None;
         if (g_alertLatches.size() > 256) g_alertLatches.erase(g_alertLatches.begin());
-        bool charged = g_chargedAlert && !IsHidden(s.key) && alerts::ShouldNotifyCharged(s, previousPercent, e.chargedWarned);
+        bool charged = alerts::ShouldNotifyCharged(s, previousPercent, e.chargeAlert) &&
+                       g_chargedAlert && !IsHidden(s.key);
         const bool batteryOnly = device_prefs::BatteryOnly(s.key);  // nothing recorded or worked out for it
-        if (g_recordHistory && !batteryOnly && s.connected && !s.asleep && s.percent >= 0)
-            battery_history::Observe(s.key, s.percent, s.charging);
-        if (g_recordHistory && !batteryOnly && !g_demo) battery_intelligence::ObserveDevice(s, (int64_t)time(nullptr));  // charging sessions (PR #3946)
+        if (g_recordHistory && !batteryOnly && !s.PowerPending()) {
+            if (s.connected && !s.asleep && s.percent >= 0)
+                battery_history::Observe(s.key, s.percent, s.HistoryOnPower());
+            if (!g_demo) battery_intelligence::ObserveDevice(s, (int64_t)time(nullptr));
+        }
         bool limit = !IsHidden(s.key) && alerts::ShouldNotifyChargeLimit(s, g_chargeLimit, previousPercent, e.limitWarned);
-        if (s.connected && !s.asleep && !batteryOnly) charge::Observe(e.charge, s.charging, s.percent, (int64_t)time(nullptr));
+        if (s.connected && !s.asleep && !batteryOnly && !s.PowerPending())
+            charge::Observe(e.charge, s.charging, s.percent, (int64_t)time(nullptr));
         bool shortRuntime = false;
         std::wstring left;
-        if (g_shortRuntimeAlert && !batteryOnly && !notify && !IsHidden(s.key) && s.connected && !s.asleep && s.percent >= 0) {
+        if (g_shortRuntimeAlert && !batteryOnly && !notify && !IsHidden(s.key) &&
+            s.connected && !s.asleep && s.percent >= 0 && !s.PowerPending() && !s.full) {
             int threshold = alerts::EffectiveThreshold(g_alertOverrides, s.key, g_defaultThreshold);
             double hours = s.charging ? -1 : battery_history::HoursRemaining(s.key);
             if (threshold != alerts::kDisabled &&
@@ -1899,10 +1916,10 @@ void OnResults(std::vector<DeviceStatus>& results) {
                 shortRuntime = true;
                 left = battery_history::RemainingText(s.key);
             }
-        } else if (s.charging) {
+        } else if (s.OnExternalPower()) {
             e.shortWarned = false;
         }
-        if (!g_demo && !batteryOnly && (g_trackSince || g_trackAwake)) TrackCharge(e, s, sampleMs);
+        if (!g_demo && !batteryOnly && !s.PowerPending() && (g_trackSince || g_trackAwake)) TrackCharge(e, s, sampleMs);
         ApplyEntry(e);
         if (notify) ShowBatteryAlert(e, low);
         else if (charged) ShowChargedAlert(e);
@@ -1925,6 +1942,7 @@ void OnResults(std::vector<DeviceStatus>& results) {
                            std::max<ULONGLONG>((ULONGLONG)e.st.graceSec * 1000, 2ULL * g_pollIntervalMs) &&
                        !liveNames.count(e.st.name);
         if (inGrace) {
+            e.st.MissedPowerReport();  // retain lastPct but never claim live power from a missed poll
             // One missed answer is usually a receiver busy with input reports, not a sleeping device:
             // keep the value solid and only dim it from the second missed poll on (PR #303).
             if (++e.missStreak >= 2) {
@@ -4035,8 +4053,9 @@ std::wstring ListAsText(const std::vector<DeviceStatus>& list) {
         it.percent = e->st.connected ? e->st.percent : -1;
         if (e->st.percent >= 0) it.text = e->st.levelText;
         it.charging = e->st.connected && !e->st.asleep && e->st.charging;
+        it.full = e->st.connected && !e->st.asleep && e->st.FullyCharged();
         it.dim = ShouldDim(e->st);
-        it.low = !it.charging && it.percent >= 0 && it.percent <= LOW_BATTERY;
+        it.low = !it.charging && !it.full && !e->st.PowerPending() && it.percent >= 0 && it.percent <= LOW_BATTERY;
         it.bluetooth = e->st.via == L"Bluetooth";
         items.push_back(it);
     }
@@ -4099,8 +4118,9 @@ int ListToConsole(bool dump, bool text = false) {
         else if (s.percent >= 0) line += std::to_wstring(s.percent) + L"%";
         else line += L"unknown";
         if (!s.detail.empty()) line += L" (" + s.detail + L")";
-        if (s.full || (s.charging && s.percent >= 100)) line += L", fully charged";
+        if (s.FullyCharged()) line += L", fully charged";
         else if (s.charging) line += L", charging";
+        else if (const auto* warning = s.BatteryWarning()) line += std::wstring(L", ") + warning;
         if (!s.note.empty() && s.percent < 0) line += L", " + s.note;
         if (s.millivolts) line += L", " + std::to_wstring(s.millivolts) + L" mV";
         write(line + L"   (" + s.key + L")\n");

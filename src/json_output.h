@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "devices.h"
+#include "power_json.h"
 #include "platform_compat.h"
 
 inline std::string JsonEscape(const std::string& s) {
@@ -55,11 +56,11 @@ inline std::string DevicesToJson(const std::vector<DeviceStatus>& list) {
                ",\"percent\":" + std::to_string(s.percent) +
                ",\"level\":\"" + JsonEscape(WideToUtf8(s.levelText)) + "\""
                ",\"detail\":\"" + JsonEscape(WideToUtf8(s.detail)) + "\""
-               ",\"charging\":" + (s.charging ? "true" : "false") +
+               ",\"charging\":" + (power_json::Charging(s) ? "true" : "false") +
                ",\"asleep\":" + (s.asleep ? "true" : "false") +
                ",\"connected\":" + (s.connected ? "true" : "false") +
                ",\"millivolts\":" + std::to_string(s.millivolts) +
-               ",\"graceSec\":" + std::to_string(s.graceSec) + "}";
+               ",\"graceSec\":" + std::to_string(s.graceSec) + power_json::Fields(s) + "}";
     }
     out += "]\n";
     return out;

@@ -118,7 +118,9 @@ any faster.
 | `kind` | `headset`, `mouse`, `keyboard`, `gamepad`, `phone` or `other`. |
 | `percent` | The percentage the app would show: the live value, or the last known value while the device sleeps, or `-1` when nothing is known. |
 | `live` | `true` when `percent` came from this poll, `false` when it is the last known value. |
-| `low` | `true` at 20% or below and not charging. |
+| `low` | At or below 20% while off charge. For LF2-v1 r3 this requires a live on-battery report. |
+| `batteryBand` | Optional device band for a live LF2-v1 r3 reading. Values are `normal`, `low` (6–20%) or `critical` (0–5%), independent of notification settings. |
+| `chargeState` | Optional power state for the same reading. Values are `on_battery`, `charging`, `complete` or `unknown`. Completion is independent of percentage. |
 | `levelText` | Coarse level from devices that only report `Low`/`Full`/...; `percent` may be `-1`. |
 | `detail` | Extra breakdown such as `L 80%, R 75%, case 40%`. |
 | `millivolts` | Battery voltage when the device reports it, `0` otherwise. |
@@ -130,7 +132,7 @@ The device list is already in the app's order, with devices hidden in the app
 `BatteryHub.exe --json` (1.1 and newer) prints a bare array instead: the same `key`, `name`, `via`,
 `kind`, `percent`, `detail`, `charging`, `asleep`, `connected` and `millivolts`, with `level` for
 `levelText`. The script normalises both shapes, so the snapshot and the fallback show the same icon
-and percentage.
+and percentage. The optional `batteryBand` and `chargeState` fields use the same names in both formats.
 
 ## Choosing what the label shows
 
