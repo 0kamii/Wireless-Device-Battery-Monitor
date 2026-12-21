@@ -3,11 +3,19 @@
 #include <vector>
 #include <cstdint>
 #include <utility>
+#include <map>
+#include <set>
 
 enum class DeviceKind { Other, Mouse, Headset, Keyboard, Gamepad, Phone, Microphone, Speaker };
 
 // A device's own severity band is independent of the configured alert threshold.
 enum class BatteryBand { Unreported, Normal, Low, Critical };
+
+// A query outcome is independent of both battery level and power source.
+enum class BatteryOutcome {
+    Unspecified, Reported, Cached, SleepReported, NoResponse, Unavailable,
+    QueryFailed, InvalidResponse, NotYetRead, Disconnected
+};
 
 // One battery of a device with several, e.g. the left earbud, the right one and the case (PR #3946).
 struct BatteryComponent {
@@ -47,6 +55,18 @@ struct DeviceStatus {
     bool showLastBatteryOffline = false;  // show the last reading, dimmed, when the receiver reports no link
     BatteryBand batteryBand = BatteryBand::Unreported;
     bool chargeKnown = false;  // explicit power information, including a confirmed on-battery state
+
+    unsigned short pid = 0;
+    bool rawReportPolicy = false;  // retain only confirmed reports on the same physical receiver
+    BatteryOutcome outcome = BatteryOutcome::Unspecified;
+    std::wstring cacheIdentity;
+    std::wstring transportId;
+    int transportSlot = -1;
+    std::wstring logicalIdentity;  // positive unit identity when available
+    std::wstring joinedFrom;       // original source when settings explicitly join two connections
+    std::uint64_t reportTick = 0;
+    std::string reportUtc;
+    std::int64_t reportSeconds = 0;
 
     bool FullyCharged() const {
         return full || (!chargeKnown && charging && percent >= 100);
@@ -94,6 +114,20 @@ inline std::vector<DeviceStatus> DedupeByKey(std::vector<DeviceStatus> list) {
 
 // Queries every supported device. Blocking (can take a second or two); call from a worker thread.
 std::vector<DeviceStatus> PollAllDevices();
+
+// The resident app needs evidence of receiver presence even on a silent poll.
+struct DevicePollSnapshot {
+    std::vector<DeviceStatus> devices;
+    std::map<std::wstring, DeviceStatus> priorReports;  // confirmed results before a retry, by binding
+    std::set<std::wstring> presentTransports;
+    std::set<std::pair<unsigned short, unsigned short>> ignoredProducts;
+    std::map<std::wstring, BatteryOutcome> transportOutcomes;
+    std::map<std::pair<std::wstring, int>, BatteryOutcome> slotOutcomes;
+    bool inventoryComplete = false;
+};
+#ifdef _WIN32
+DevicePollSnapshot PollDevicesSnapshot();
+#endif
 
 // Prints every HID collection (for adding support for new devices).
 std::wstring DumpHidCollections();

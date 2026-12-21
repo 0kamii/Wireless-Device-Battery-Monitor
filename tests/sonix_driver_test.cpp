@@ -7,8 +7,10 @@
 
 static std::deque<std::vector<BYTE>> replies;
 static int opens, writes, infoWrites;
-static bool openOk = true, writeOk = true;
-bool HidDev::Open(const HidColl& c) { ++opens; c_ = c; return openOk; }
+static bool openOk = true, writeOk = true, consumeTimeout = false;
+static int waitedMs;
+static std::wstring openedPath;
+bool HidDev::Open(const HidColl& c) { ++opens; openedPath = c.path; c_ = c; return openOk; }
 void HidDev::Close() {}
 void HidDev::Flush() {}
 bool HidDev::Write(const std::vector<BYTE>& request, int ms) {
@@ -21,12 +23,14 @@ bool HidDev::Write(const std::vector<BYTE>& request, int ms) {
         assert(request == expected);
         ++infoWrites;
     }
-    assert(ms == 500);
+    assert(ms > 0 && ms <= 500);
+    if (consumeTimeout) { Sleep(ms); waitedMs += ms; }
     ++writes;
     return writeOk;
 }
 int HidDev::Read(std::vector<BYTE>& reply, int ms) {
     assert(ms > 0 && ms <= 2000);  // 2000: the Lofree LF2-v1 wait
+    if (consumeTimeout) { Sleep(ms); waitedMs += ms; }
     if (replies.empty()) return -1;
     reply = replies.front(); replies.pop_front();
     return reply.empty() ? -1 : static_cast<int>(reply.size());
@@ -257,5 +261,65 @@ int main() {
     assert(pollFlow({lf2(50, 1)}).out.empty() && opens == 0);
     pollFlow({}, false);  // receiver unplugged: the next one is asked again
     assert(pollFlow({lf2(50, 1)}).out.size() == 1);
+    // Bound paths are paired only with their physical receiver, never a cable
+    // sharing the product ID. These misses carry outcomes for presence retention.
+    flowVia.transportId = L"private-receiver-A";
+    flowRx.transportId = flowVia.transportId;
+    auto boundPoll = [&](std::deque<std::vector<BYTE>> input) {
+        opens = writes = 0; replies = input;
+        PollContext ctx; ctx.colls = {flowVia, flowRx}; PollSonix(ctx); return ctx;
+    };
+    flow = boundPoll({power(5, 0x66)});
+    assert(flow.out.size() == 1 && flow.out[0].rawReportPolicy);
+    assert(flow.out[0].outcome == BatteryOutcome::Reported && flow.out[0].reportTick > 0);
+    assert(!flow.out[0].reportUtc.empty() && flow.out[0].reportSeconds > 0);
+    assert(flow.out[0].full && flow.out[0].chargeKnown && flow.out[0].percent == 5);
+    const auto boundKey = flow.out[0].key;
+    assert(boundKey.find(L"private") == std::wstring::npos);
+    assert(flow.out[0].transportId == flowVia.transportId);
+    assert(!flow.out[0].cacheIdentity.empty() && flow.out[0].graceSec == 0);
+    flow = boundPoll({});
+    assert(flow.out.size() == 1 && flow.out[0].key == boundKey && writes == 2);
+    assert(flow.out[0].outcome == BatteryOutcome::NoResponse && !flow.out[0].asleep);
+    assert(flow.out[0].percent == -1 && !flow.out[0].chargeKnown && !flow.out[0].full);
+    assert(flow.out[0].reportTick == 0 && flow.out[0].reportUtc.empty());
+    flow = boundPoll({lf2(0xFF, 0)});
+    assert(flow.out.size() == 1 && flow.out[0].outcome == BatteryOutcome::Unavailable);
+    flow = boundPoll({badSum});
+    assert(flow.out.size() == 1 && flow.out[0].outcome == BatteryOutcome::InvalidResponse);
+    openOk = false;
+    flow = boundPoll({});
+    assert(flow.out.size() == 1 && flow.out[0].outcome == BatteryOutcome::QueryFailed && writes == 0);
+    openOk = true; writeOk = false;
+    flow = boundPoll({});
+    assert(flow.out.size() == 1 && flow.out[0].outcome == BatteryOutcome::QueryFailed && writes == 1);
+    writeOk = true;
+    flowRx.transportId = L"different-receiver";
+    assert(boundPoll({lf2(50, 1)}).out.empty() && opens == 0);
+    flowRx.transportId = flowVia.transportId;
+    auto cable = flowVia; cable.transportId = L"cable"; cable.path = L"cable-via";
+    replies = {lf2(50, 1)}; opens = writes = 0;
+    PollContext pair; pair.colls = {cable, flowVia, flowRx}; PollSonix(pair);
+    assert(pair.out.size() == 1 && openedPath == flowVia.path && opens == 1);
+    // Distinct receiver identities yield distinct public ordinal keys.
+    auto rx2 = flowRx; rx2.transportId = L"private-receiver-B"; rx2.path = L"rx2";
+    auto via2 = flowVia; via2.transportId = rx2.transportId; via2.path = L"via2";
+    replies = {lf2(40, 1), lf2(60, 1)};
+    PollContext two; two.colls = {flowVia, flowRx, via2, rx2}; PollSonix(two);
+    assert(two.out.size() == 2 && two.out[0].key != two.out[1].key);
+    assert(two.out[1].key.find(L"private") == std::wstring::npos);
+    // Stock suppression survives polling and clears on removal of the collection.
+    assert(boundPoll({echo}).out.empty() && writes == 1);
+    assert(boundPoll({lf2(50, 1)}).out.empty() && opens == 0);
+    PollContext removed; PollSonix(removed);
+    assert(boundPoll({lf2(50, 1)}).out.size() == 1);
+    // Real timeout stubs charge the write and read waits against one budget.
+    consumeTimeout = true; waitedMs = 0;
+    const auto started = GetTickCount64();
+    flow = boundPoll({});
+    const auto elapsed = GetTickCount64() - started;
+    consumeTimeout = false;
+    assert(flow.out.size() == 1 && flow.out[0].outcome == BatteryOutcome::NoResponse);
+    assert(writes == 2 && waitedMs <= 4000 && elapsed < 4500);
     puts("SONiX driver tests passed (21 receiver IDs, RSQ and Galaxy100 interface filtering, Lofree Flow 2 LF2-v1, AJAZZ GET_DEVICE_INFO)");
 }

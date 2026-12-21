@@ -34,7 +34,7 @@ Battery levels of your wireless mouse, headset, keyboard and controller, right o
 **On the taskbar (default):** `🎧 30%  🖱 93%` next to the notification area, drawn with the Windows icon font.
 - **Low battery:** a red number means 20% or less.
 - **Charging:** a blue ⚡ appears next to the number. Once the device is fully charged and still on power, it turns into a green ✓.
-- **Asleep:** dimmed text means the device is asleep and the last known value is shown. Turn off *Dim sleeping devices* in the menu to keep that value at full brightness.
+- **Last known:** when a fresh reading is missing, Windows keeps the previous percentage if available. Hover over the value for the reason and the age of the last reading. *Dim last known readings* changes the brightness. A missed reply alone does not establish sleep.
 - **Disconnected (optional):** turn on *Show disconnected devices* to display a dimmed `×` for devices whose driver explicitly reports an offline wireless link. This does not infer disconnection from a missed battery poll; the default remains to hide offline devices.
 - **Two devices of one kind:** with two mice (or two controllers...) both would get the same icon, so each one gets a tiny caption of up to 3 letters in the corner of its icon, taken from its name (`MX`, `PRO`), or a number when the names do not tell them apart. A device that is alone in its kind shows no caption.
 - **Theme:** it follows light/dark mode and DPI scaling. With *Show accent colour on Start and taskbar* turned on in Windows, the hover card and tooltip take the taskbar's accent colour (with readable text), like the notification area's flyouts.
@@ -451,7 +451,7 @@ also accepts `--help`. `--json` prints a stable array that scripts and bar widge
   "millivolts":4029,"graceSec":1800}]
 ```
 
-`graceSec` is how long the app keeps showing the last known level while the device is asleep.
+`graceSec` is the normal retention interval for devices that stop answering. On Windows, [receiver-bound readings](docs/last-known-battery.md) can remain visible longer while the matching hardware is present.
 
 While the app runs it also keeps `%LOCALAPPDATA%\WirelessBattery\status.json` up to date (the devices the widget shows, in its order), and deletes it on exit, for status bars that read a file instead of starting the exe. See [docs/yasb.md](docs/yasb.md) for a YASB setup.
 Adding new fields is backwards compatible.
@@ -546,7 +546,7 @@ the NuPhy Halo96, ArmorX and the Xbox (XInput) fallback.
 - **Crowded taskbars:** with a very full centered Windows 11 taskbar, the app buttons can reach the widget. On Windows 10 the task-button area is narrowed automatically.
 - **Phones:** read from a file Phone Link writes for the Start menu companion card, which is not a documented API and may change with Phone Link updates. The phone shows while Phone Link reports it as connected; a card older than 3 hours is shown dimmed. The card also says when the phone is charging, which shows as the charging bolt.
 - **Razer HyperSpeed Multi-Device:** compatible receivers can report the mouse and keyboard separately, even when one sleeps. See [receiver protocol and tested hardware](docs/razer_hyperspeed.md).
-- **Sleeping devices:** a device that is asleep may not answer. Its last value stays visible, dimmed unless *Dim sleeping devices* is turned off in the menu. Logitech receivers drop sleeping devices from the link, so their last value is kept for 30 minutes.
+- **Idle devices:** Windows keeps the last confirmed value for a Lofree Flow 2 or an identified Logitech MX Master 4 while the matching receiver is present. Other models keep their existing retention periods. A question mark means no trusted reading is available for that connection. See [last-known readings](docs/last-known-battery.md).
 - **Logitech mice on the `046D:C542` receiver** (C-U0019 "Wireless Receiver", shipped with the M280 and some M185 / M190 / M220): this receiver does not speak HID++. It exposes only a standard mouse and one vendor feature report (ID 5, 7 bytes), with no HID++ short or long reports, so the Logitech driver has nothing to ask and the mouse is not listed. [Solaar](https://github.com/pwr-Solaar/Solaar/issues/1835) does not support it for the same reason, and no battery query for it is documented.
 - **KM901 Wireless Keyboard and Mouse Combo** (2.4 GHz receiver `00DA:8510`, "Wireless Receiver"): the receiver exposes only standard mouse, keyboard, media-key and system-control collections plus one vendor feature report (ID 5, 8 bytes, usage page `FF00`). That report read the same with the mouse switched on and off, so it does not appear to carry the battery, and no battery query for this receiver is known. The app lists it as seen but not supported.
 - **HECATE G2 Wireless 7.1 headset** (2.4 GHz dongle `35BB:A009` / `A209`): no battery query for its dongle is documented yet, so it is not read. A USB capture while the HECATE software shows the headset battery (see CONTRIBUTING.md) is the way to add it.

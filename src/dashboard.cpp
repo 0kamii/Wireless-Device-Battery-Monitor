@@ -23,7 +23,7 @@ int g_selectedTab = 0; // 0: Overview, 1: Details, 2: Comparison, 3: Charging Hi
 int g_selectedDeviceIndex = 0;
 DeviceKind g_filterKind = DeviceKind::Other;
 
-std::vector<DeviceStatus> g_devices;
+std::vector<Device> g_devices;
 battery_history::Store g_store;
 
 // Theme palette (matching battery_history.cpp)
@@ -177,7 +177,8 @@ void PaintOverview(HWND w, HDC dc, const RECT& area, int64_t now) {
     const int cols = std::max<int>(1, static_cast<int>(area.right - area.left - pad) / (cardW + pad));
 
     for (size_t i = 0; i < g_devices.size(); ++i) {
-        const auto& d = g_devices[i];
+        const auto& device = g_devices[i];
+        const auto& d = device.sample;
         int col = static_cast<int>(i % cols);
         int row = static_cast<int>(i / cols);
 
@@ -209,6 +210,8 @@ void PaintOverview(HWND w, HDC dc, const RECT& area, int64_t now) {
         if (!d.connected) {
             statusStr = T(L"Disconnected");
             statusColor = P().muted;
+        } else if (d.percent < 0 && device.displayedPercent >= 0) {
+            statusStr = T(L"Last known");
         } else if (d.asleep) {
             statusStr = T(L"Sleeping");
             statusColor = P().orange;
@@ -224,6 +227,8 @@ void PaintOverview(HWND w, HDC dc, const RECT& area, int64_t now) {
         } else if (!d.PowerPending() && d.percent >= 0 && d.percent <= 20) {
             statusStr = T(L"Low battery");
             statusColor = P().red;
+        } else if (d.percent >= 0 && d.PowerPending()) {
+            statusStr = T(L"Power status unknown");
         } else if (d.percent >= 0) {
             statusStr = T(L"Connected");
             statusColor = P().green;
@@ -239,23 +244,23 @@ void PaintOverview(HWND w, HDC dc, const RECT& area, int64_t now) {
         // Subtitle: Connection type (via)
         SelectObject(dc, g_fontSmall);
         RECT viaRect{ left + Ui(w, 20), top + Ui(w, 36), left + cardW - Ui(w, 20), top + Ui(w, 52) };
-        Text(dc, T(d.via), viaRect, P().muted);
+        Text(dc, device.reason.empty() ? std::wstring(T(d.via)) : device.reason, viaRect, P().muted);
 
         // Battery level display
-        int pct = d.percent;
-        const bool current = d.connected && !d.asleep && pct >= 0;
+        int pct = device.displayedPercent;
+        const bool current = d.connected && !d.asleep && d.percent >= 0;
         const bool low = current && !d.OnExternalPower() && !d.PowerPending() && pct <= 20;
         COLORREF pctColor = low ? P().red : (current && d.OnExternalPower() ? P().blue : P().text);
         SelectObject(dc, g_fontValue);
         std::wstring pctStr = pct >= 0 ? (std::to_wstring(pct) + L"%") : L"—";
         RECT pctRect{ left + Ui(w, 20), top + Ui(w, 58), left + Ui(w, 100), top + Ui(w, 94) };
-        Text(dc, pctStr, pctRect, pctColor);
+        Text(dc, pctStr, pctRect, device.dim ? P().muted : pctColor);
 
         // Progress bar
         RECT barRect{ left + Ui(w, 105), top + Ui(w, 70), left + cardW - Ui(w, 110), top + Ui(w, 82) };
         COLORREF barFill = current && d.OnExternalPower() ? P().blue :
                            (low ? P().red : (current && !d.PowerPending() && pct <= 35 ? P().orange : P().green));
-        DrawProgressBar(dc, barRect, std::max(0, pct), barFill, P().grid);
+        DrawProgressBar(dc, barRect, std::max(0, pct), device.dim ? P().muted : barFill, P().grid);
 
         // Sparkline history graph on right
         auto samples = g_store.For(d.key, now - 86400 * 7, now);
@@ -291,6 +296,8 @@ void PaintOverview(HWND w, HDC dc, const RECT& area, int64_t now) {
                 { L"rate", drain.rateLabel },
                 { L"hrs", std::to_wstring(static_cast<int>(std::round(drain.hoursRemaining))) }
             });
+        } else if (!current && !device.age.empty()) {
+            statsLine = device.age;
         } else if (!current || d.PowerPending()) {
             statsLine = T(L"Reading unavailable");
         } else if (d.FullyCharged()) {
@@ -319,7 +326,8 @@ void PaintDetails(HWND w, HDC dc, const RECT& area, int64_t now) {
         return;
     }
 
-    const auto& d = g_devices[g_selectedDeviceIndex];
+    const auto& device = g_devices[g_selectedDeviceIndex];
+    const auto& d = device.sample;
     auto samples = g_store.For(d.key, now - 86400 * 30, now);
     auto drain = d.connected && !d.asleep && d.percent >= 0 && !d.PowerPending() && !d.full
                      ? battery_intelligence::CalculateDrainRate(d.key, d.name, samples, d.percent, d.charging, now)
@@ -350,17 +358,22 @@ void PaintDetails(HWND w, HDC dc, const RECT& area, int64_t now) {
                                                : (d.charging ? L"  •  " + std::wstring(T(L"Charging ⚡")) : L""))
                             : L"");
     if (const auto* warning = d.BatteryWarning()) sub += L"  •  " + std::wstring(T(warning));
+    if (d.percent < 0) {
+        if (device.displayedPercent >= 0) sub = T(L"Last known");
+        if (!device.reason.empty()) sub += L"  •  " + device.reason;
+        if (!device.age.empty()) sub += L"  •  " + device.age;
+    } else if (d.PowerPending()) sub += L"  •  " + std::wstring(T(L"Power status unknown"));
     RECT subRect{ headCard.left + Ui(w, 18), y + Ui(w, 50), headCard.right - Ui(w, 160), y + Ui(w, 75) };
     Text(dc, sub, subRect, P().muted);
 
     // Large battery %
     SelectObject(dc, g_fontTitle);
-    std::wstring pctStr = d.percent >= 0 ? (std::to_wstring(d.percent) + L"%") : L"—";
+    std::wstring pctStr = device.displayedPercent >= 0 ? (std::to_wstring(device.displayedPercent) + L"%") : L"—";
     const bool current = d.connected && !d.asleep && d.percent >= 0;
     COLORREF pctColor = current && d.OnExternalPower() ? P().blue :
                         (current && !d.PowerPending() && d.percent <= 20 ? P().red : P().text);
     RECT bigPctRect{ headCard.right - Ui(w, 140), y + Ui(w, 14), headCard.right - Ui(w, 18), y + Ui(w, 75) };
-    Text(dc, pctStr, bigPctRect, pctColor, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
+    Text(dc, pctStr, bigPctRect, device.dim ? P().muted : pctColor, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
 
     y += Ui(w, 112);
 
@@ -516,7 +529,10 @@ void PaintComparison(HWND w, HDC dc, const RECT& area, int64_t now) {
 
     y += Ui(w, 64);
 
-    auto list = battery_intelligence::CompareConsumption(g_devices, g_store, now, g_filterKind);
+    std::vector<DeviceStatus> samples;
+    samples.reserve(g_devices.size());
+    for (const auto& device : g_devices) samples.push_back(device.sample);
+    auto list = battery_intelligence::CompareConsumption(samples, g_store, now, g_filterKind);
 
     // Disclaimer alert box
     RECT alertBox{ area.left + pad, y, area.right - pad, y + Ui(w, 48) };
@@ -824,12 +840,15 @@ bool IsOpen() {
     return g_dashWnd && IsWindow(g_dashWnd);
 }
 
-void UpdateDevices(const std::vector<DeviceStatus>& devices, const battery_history::Store& store) {
-    g_devices = devices;
+void UpdateDevices(std::vector<Device> devices, const battery_history::Store& store) {
+    std::wstring selected;
+    if (g_selectedDeviceIndex >= 0 && g_selectedDeviceIndex < static_cast<int>(g_devices.size()))
+        selected = g_devices[g_selectedDeviceIndex].sample.key;
+    g_devices = std::move(devices);
     g_store = store;
-    if (g_selectedDeviceIndex >= static_cast<int>(g_devices.size())) {
-        g_selectedDeviceIndex = 0;
-    }
+    g_selectedDeviceIndex = 0;
+    for (size_t i = 0; i < g_devices.size(); ++i)
+        if (g_devices[i].sample.key == selected) g_selectedDeviceIndex = static_cast<int>(i);
     if (g_dashWnd && IsWindow(g_dashWnd)) {
         InvalidateRect(g_dashWnd, nullptr, FALSE);
     }
@@ -837,7 +856,7 @@ void UpdateDevices(const std::vector<DeviceStatus>& devices, const battery_histo
 
 void SelectDevice(const std::wstring& key) {
     for (size_t i = 0; i < g_devices.size(); ++i) {
-        if (g_devices[i].key == key) {
+        if (g_devices[i].sample.key == key) {
             g_selectedDeviceIndex = static_cast<int>(i);
             g_selectedTab = 1; // Details tab
             if (g_dashWnd && IsWindow(g_dashWnd)) {

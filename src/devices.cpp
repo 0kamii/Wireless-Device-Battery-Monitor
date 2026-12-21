@@ -38,11 +38,16 @@ std::vector<std::pair<USHORT, USHORT>> IgnoredDevices() {
 
 }  // namespace
 
-std::vector<DeviceStatus> PollAllDevices() {
+DevicePollSnapshot PollDevicesSnapshot() {
+    DevicePollSnapshot snapshot;
     PollContext ctx;
     ctx.seenBefore = &battery_history::KeysAtStartup();
-    ctx.colls = EnumHid();
+    auto inventory = EnumHidInventory();
+    ctx.colls = std::move(inventory.colls);
+    snapshot.presentTransports = std::move(inventory.presentTransports);
+    snapshot.inventoryComplete = inventory.complete;
     auto ignored = IgnoredDevices();
+    snapshot.ignoredProducts.insert(ignored.begin(), ignored.end());
     if (!ignored.empty())
         ctx.colls.erase(std::remove_if(ctx.colls.begin(), ctx.colls.end(), [&](const HidColl& c) {
                             return std::find(ignored.begin(), ignored.end(), std::make_pair(c.vid, c.pid)) != ignored.end();
@@ -192,7 +197,14 @@ std::vector<DeviceStatus> PollAllDevices() {
     PollXInput(ctx);
     PollUnsupported(ctx);  // menu only: "No battery info"
     TagBluetoothControllers(ctx);  // for "Disconnect idle Bluetooth controllers"
-    return DedupeByKey(std::move(ctx.out));
+    snapshot.transportOutcomes = std::move(ctx.transportOutcomes);
+    snapshot.slotOutcomes = std::move(ctx.slotOutcomes);
+    snapshot.devices = DedupeByKey(std::move(ctx.out));
+    return snapshot;
+}
+
+std::vector<DeviceStatus> PollAllDevices() {
+    return PollDevicesSnapshot().devices;
 }
 
 std::wstring DumpHidCollections() {

@@ -1,8 +1,11 @@
 #pragma once
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "devices.h"
+#include "battery_state.h"
 
 // One device as exposed to external tools (YASB, Rainmeter, scripts, ...). Kept separate from
 // DeviceStatus so the JSON/snapshot code does not need the tray state in main.cpp.
@@ -22,6 +25,8 @@ struct StatusDevice {
     BatteryBand batteryBand = BatteryBand::Unreported;
     bool chargeKnown = false;
     bool full = false;
+    std::optional<battery_state::View> view;
+    std::uint64_t readingAgeSeconds = 0;
 };
 
 // Stable machine-readable device kind: "headset", "mouse", "keyboard", "gamepad", "phone", "other".

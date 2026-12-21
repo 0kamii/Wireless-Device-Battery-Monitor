@@ -142,6 +142,71 @@ void TestPowerReports() {
     }
 }
 
+void TestResidentView() {
+    StatusDevice d = Make(DeviceKind::Keyboard, L"Flow 2", 99, 80);
+    d.charging = true;
+    d.full = true;
+    d.chargeKnown = true;
+    d.batteryBand = BatteryBand::Critical;
+    battery_state::View v;
+    v.state = battery_state::State::LastKnown;
+    v.reason = battery_state::Reason::NoResponse;
+    v.percent = 0;
+    v.readingTick = 100;
+    v.readingUtc = "2026-11-17T10:00:00Z";
+    d.view = v;
+    d.readingAgeSeconds = 120;
+    auto json = [&]() { return BuildStatusJson({d}, "snapshot", 20, "x"); };
+    assert(Has(json(), "\"version\": 1"));
+    assert(Has(json(), "\"percent\": 0"));
+    assert(Has(json(), "\"state\": \"last_known\""));
+    assert(Has(json(), "\"reason\": \"no_response\""));
+    assert(Has(json(), "\"last_reading_at\": \"2026-11-17T10:00:00Z\""));
+    assert(Has(json(), "\"reading_age_seconds\": 120"));
+    assert(Has(json(), "\"live\": false"));
+    assert(Has(json(), "\"charging\": false"));
+    assert(Has(json(), "\"low\": false"));
+    assert(Has(json(), "\"asleep\": false"));
+    assert(!Has(json(), "batteryBand"));
+    assert(!Has(json(), "chargeState"));
+    d.view->reason = battery_state::Reason::SleepReported;
+    assert(Has(json(), "\"asleep\": true"));
+    d.view->state = battery_state::State::Disconnected;
+    d.view->reason = battery_state::Reason::Disconnected;
+    d.view->percent = -1;
+    d.connected = false;
+    assert(Has(json(), "\"percent\": -1"));
+    assert(Has(json(), "\"state\": \"disconnected\""));
+    d.view = battery_state::View{};
+    assert(Has(json(), "\"state\": \"unknown\""));
+    assert(Has(json(), "\"last_reading_at\": null"));
+    assert(Has(json(), "\"reading_age_seconds\": null"));
+
+    d.connected = true;
+    d.view = v;
+    d.view->state = battery_state::State::Current;
+    d.view->reason = battery_state::Reason::None;
+    d.view->live = true;
+    assert(Has(json(), "\"live\": true"));
+    assert(Has(json(), "\"low\": true"));
+    assert(Has(json(), "\"chargeState\": \"on_battery\""));
+    d.view->charging = true;
+    assert(Has(json(), "\"charging\": true"));
+    assert(Has(json(), "\"chargeState\": \"charging\""));
+    assert(Has(json(), "\"low\": false"));
+    d.view->charging = false;
+    d.view->full = true;
+    assert(Has(json(), "\"chargeState\": \"complete\""));
+    assert(Has(json(), "\"low\": false"));
+
+    d.view.reset();
+    const auto cli = BuildStatusJson({d}, "cli", 20, "x");
+    assert(!Has(cli, "\"state\""));
+    assert(!Has(cli, "\"reason\""));
+    assert(!Has(cli, "last_reading_at"));
+    assert(!Has(cli, "reading_age_seconds"));
+}
+
 }  // namespace
 
 int main() {
@@ -155,6 +220,7 @@ int main() {
     TestTwoDevices();
     TestPaths();
     TestPowerReports();
+    TestResidentView();
     std::puts("Status JSON tests passed");
     return 0;
 }
