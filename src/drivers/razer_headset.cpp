@@ -221,7 +221,8 @@ void PollBarracudaXChroma(PollContext& ctx) {
     }
 }
 
-void PollRazerAvneraHeadset(PollContext& ctx, USHORT pid, const wchar_t* name, const wchar_t* key, int iface = 3) {
+void PollRazerAvneraHeadset(PollContext& ctx, USHORT pid, const wchar_t* name, const wchar_t* key, int iface = 3,
+                            bool nari = false) {
     constexpr USHORT vid = 0x1532;
     constexpr int reportLen = 64, maxReads = 5;
     constexpr BYTE reply[] = { 0xFF, 0x0F, 0x05, 0xFE, 0x12, 0x04, 0x1F, 0x08, 0x05 };
@@ -252,8 +253,9 @@ void PollRazerAvneraHeadset(PollContext& ctx, USHORT pid, const wchar_t* name, c
             s.millivolts = fresh ? (r[12] << 8) | r[13] : 0;
             s.connected = s.millivolts != 0;
             if (s.connected) {
-                s.charging = r[11] == 0x09;
-                s.full = r[11] == 0x06;  // charged (Nari power state, HaloBattery / BrimDeck)
+                // The Nari gives its cable state in byte 9: 03 on battery, 05 charging, 06 charged (NariMeter).
+                s.charging = r[11] == 0x09 || (nari && r[9] == 0x05);
+                s.full = r[11] == 0x06 || (nari && r[9] == 0x06);
                 // A BlackShark receiver can jump to 80% as soon as charging starts, even from 10%.
                 if (!s.charging && r[14] <= 100) s.percent = r[14];
             }
@@ -594,8 +596,10 @@ void PollRazerHeadsets(PollContext& ctx) {
     // Razer Nari (051C): the same status request on interface 5, from the Synapse capture in
     // Modzeleczek/RazerNariBatteryLevel and BrimDeck (Apache-2.0, RazerHeadsets.cs);
     // the level comes in coarse steps (100 / 80 / 50 / 30 / 10). Untested here.
-    PollRazerAvneraHeadset(ctx, 0x051C, L"Razer Nari", L"razer:nari:051c", 5);
-    PollRazerAvneraHeadset(ctx, 0x051A, L"Razer Nari Ultimate", L"razer:nari:051a", 5);  // same layout, untested
+    PollRazerAvneraHeadset(ctx, 0x051C, L"Razer Nari", L"razer:nari:051c", 5, true);
+    PollRazerAvneraHeadset(ctx, 0x051A, L"Razer Nari Ultimate", L"razer:nari:051a", 5, true);  // same layout, untested
+    // Essential dongle: id and interface from juanjodarko/razer-nari-pairing; its battery reply is unconfirmed.
+    PollRazerAvneraHeadset(ctx, 0x051E, L"Razer Nari Essential", L"razer:nari:051e", 5, true);
     PollBlackSharkV2Pro2023(ctx);
     PollBlackSharkV3X(ctx);
     for (USHORT pid : { (USHORT)0x0576, (USHORT)0x0577, (USHORT)0x0579, (USHORT)0x057A, (USHORT)0x0A4E,

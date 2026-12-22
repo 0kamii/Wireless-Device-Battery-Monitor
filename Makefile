@@ -134,6 +134,8 @@ test: test-registered test-update-core test-update-win test-update-signature
 	./build/pulsar_feinmann_test.exe
 	$(CXX) $(CXXFLAGS) tests/razer_barracuda_chroma_test.cpp src/drivers/razer_headset.cpp -o build/razer_barracuda_chroma_test.exe
 	./build/razer_barracuda_chroma_test.exe
+	$(CXX) $(CXXFLAGS) tests/razer_nari_test.cpp src/drivers/razer_headset.cpp -o build/razer_nari_test.exe
+	./build/razer_nari_test.exe
 	$(CXX) $(CXXFLAGS) tests/razer_barracuda_x_test.cpp src/drivers/razer_headset.cpp -o build/razer_barracuda_x_test.exe
 	./build/razer_barracuda_x_test.exe
 	$(CXX) $(CXXFLAGS) tests/razer_connection_test.cpp src/drivers/razer.cpp -o build/razer_connection_test.exe

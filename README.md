@@ -330,7 +330,7 @@ Redragon M602-KS battery percentage was verified on the 2.4 GHz receiver (`258A:
 | **Ninjutso** | Sora V2 8K `1915:AE8A`, `1915:AE8C`, `1915:AE12`, `1915:AE14`, `1915:AE16` | Same query as the Sora V2 |
 | **Pwnage / ThundeRobot / Noir** | StormBreaker `3662:2004`, Trinity CF `3662:2006`; ML903 `2022:2865`, `2022:2867`, `2022:2869`; M2 Pro `2023:F038` | DriverCore |
 | **Rapoo** | VT9 PRO `24AE:1205` (confirmed), `24AE:1211`; gaming receivers `24AE:1214`, `24AE:1227`, `24AE:1230`, `24AE:1231`, `24AE:1235` | Listens to the mouse's status reports, sends nothing |
-| **Razer** | Nari Ultimate `1532:051A` | Same query as the Nari |
+| **Razer** | Nari Ultimate `1532:051A`, Nari Essential `1532:051E` | Same query as the Nari |
 | **Royal Kludge and others** | RK-S98 `258A:0150`, RK-M75 `258A:0148`, X98 `258A:0233` | BY keyboard query |
 | **SONiX 2.4 GHz keyboards** | WEIKAV NUT21 `0C45:FEFA`, NUT108 `342D:E554`; MonsGeek M1 V5 VIA `342D:E4D2`, M2 V5 VIA `342D:E4D3`; Akko Gem 01 `342D:E4E3`; iLovbee B98 `342D:E494`; Lucky65 V3 `342D:E538`; RK dongle `342D:E453`; receivers `342D:E406`, `342D:E421`, `342D:E50A`, `342D:E543` | SONiX dongle query |
 | **Turtle Beach** | Kone XP Air dongle `10F5:5017` (confirmed); Stealth 600X Gen 3 `10F5:2232` (confirmed), `10F5:223C`, `10F5:2235`; 600P `10F5:2238`, `10F5:2242`; 600PC `10F5:224C`, `10F5:224E`; 700X `10F5:2267`; 700P `10F5:226B` | Kone XP Air query; Swarm II status document with charging state on the Stealth 600 |
