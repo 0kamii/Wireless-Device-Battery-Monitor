@@ -53,6 +53,7 @@ set(WB_PORTABLE_DRIVERS
     kysona.cpp
     lamzu.cpp
     logitech.cpp
+    logitech_centurion.cpp
     logitech_g435_0adf.cpp
     logitech_g735.cpp
     machenike.cpp
@@ -96,6 +97,7 @@ set(WB_PORTABLE_DRIVERS
     sonix.cpp
     sprime.cpp
     steam_controller.cpp
+    sony_pulse3d.cpp
     steelseries.cpp
     steelseries_elite.cpp
     switch_pro.cpp
