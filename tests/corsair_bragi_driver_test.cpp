@@ -132,6 +132,13 @@ int main() {
         ctx = Poll();
         assert(ctx.out.size() == 1 && ctx.out[0].name == L"Corsair Dark Core RGB Pro SE");
 
+        // Newer headsets report 2Axx: the Virtuoso MAX for Xbox (2A01 behind receiver 2A03) is a headset.
+        receiverPid = 0x2A03; product = L"CORSAIR VIRTUOSO MAX WIRELESS FOR XBOX Gaming Receiver";
+        collectionKind = DeviceKind::Other; childPid = 0x2A01;
+        ctx = Poll();
+        assert(ctx.out.size() == 1 && ctx.out[0].key == L"corsair:2A03:9");
+        assert(ctx.out[0].kind == DeviceKind::Headset && ctx.out[0].name == L"Corsair wireless headset");
+
         receiverPid = 0x0A97; product = L"CORSAIR HS80 MAX WIRELESS Gaming Receiver";
         collectionKind = DeviceKind::Other; childBits = -1; childPid = 0x0A96; slots = 1;
     }

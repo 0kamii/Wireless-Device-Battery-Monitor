@@ -114,6 +114,8 @@ struct PairedModel { USHORT pid; const wchar_t* name; DeviceKind kind; };
 const PairedModel kPairedModels[] = {
     { 0x1B7E, L"Corsair Dark Core RGB Pro SE", DeviceKind::Mouse },  // tested on Slipstream receiver 1BDC
 };
+// Corsair headsets use product ids 0Axx, newer ones 2Axx (Virtuoso MAX for Xbox 2A01 behind receiver 2A03).
+bool IsHeadsetPid(unsigned pid) { return (pid >> 8) == 0x0A || (pid >> 8) == 0x2A; }
 const PairedModel* FindPaired(unsigned pid) {
     for (const auto& m : kPairedModels) if (m.pid == pid) return &m;
     return nullptr;
@@ -225,7 +227,7 @@ void PollCorsair(PollContext& ctx) {
                 s.name = product.empty() ? L"Corsair wireless device" : product;
                 s.kind = GuessKind(s.name);
                 // A receiver names itself, not the device behind it, and has mouse collections of its own.
-                // Property 12 is the paired device's product id (read-only); Corsair headsets use 0Axx.
+                // Property 12 is the paired device's product id (read-only); see IsHeadsetPid.
                 unsigned devPid = 0;
                 bool otherDevice = false;  // a paired device that is not a headset (Slipstream mouse / keyboard)
                 bool receiver = product.empty() || product.find(L"Receiver") != std::wstring::npos;
@@ -233,7 +235,7 @@ void PollCorsair(PollContext& ctx) {
                     if (const PairedModel* m = FindPaired(devPid)) {
                         s.name = m->name;
                         s.kind = m->kind;
-                    } else if ((devPid >> 8) == 0x0A) {
+                    } else if (IsHeadsetPid(devPid)) {
                         s.kind = DeviceKind::Headset;
                         if (receiver) s.name = L"Corsair wireless headset";
                     } else {
