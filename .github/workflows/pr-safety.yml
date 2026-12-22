@@ -4,12 +4,14 @@ name: PR safety check
 # startup entries, binaries, build/release pipeline changes) so the reviewer knows which lines to
 # read carefully. Results appear in the check's summary.
 #
-# Security: pull_request_target runs the scanner from the main branch, so a pull request cannot
-# switch it off by editing it. The PR's code is only downloaded as a text diff; it is never
-# checked out, built or run here.
+# Security: GitHub blocks pull_request_target on public repositories by default, so this runs on
+# pull_request, with a read-only token and no secrets. The scanner script is always taken from the main
+# branch and the PR's code is only downloaded as a text diff; it is never checked out, built or run here.
+# A pull request can still edit this workflow file for its own run, so read any change under .github/
+# yourself (it needs the owner's review) and do not rely on a green check there.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
@@ -20,7 +22,10 @@ jobs:
   scan:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, main branch only
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}  # never the pull request's copy
+          persist-credentials: false
       - name: Download the pull request's changes as text
         env:
           GH_TOKEN: ${{ github.token }}
