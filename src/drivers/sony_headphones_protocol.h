@@ -23,9 +23,16 @@
 // and MDR v2 Table-1 specification (sonymdr_open connect_common_power.md).
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 #include <vector>
 
 namespace SonyMdr {
+
+// The WH-1000XM6 can yield a spurious right-earbud level via MDR.
+// Leave it to the Windows Bluetooth reader, which reports its single battery.
+inline bool UseWindowsBattery(std::wstring_view upperName) {
+    return upperName.find(L"WH-1000XM6") != std::wstring_view::npos;
+}
 
 constexpr std::uint8_t kStart = 0x3E, kEnd = 0x3C, kEscape = 0x3D;
 constexpr std::uint8_t kTypeAck = 0x01, kTypeCommand = 0x0C;

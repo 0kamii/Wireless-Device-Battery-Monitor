@@ -7,6 +7,11 @@
 using Bytes = std::vector<std::uint8_t>;
 
 int main() {
+    assert(SonyMdr::UseWindowsBattery(L"WH-1000XM6"));
+    assert(SonyMdr::UseWindowsBattery(L"LE_WH-1000XM6"));
+    assert(!SonyMdr::UseWindowsBattery(L"WF-1000XM6"));
+    assert(!SonyMdr::UseWindowsBattery(L"WH-1000XM5"));
+
     // Battery request for headphones (Gadgetbridge's encoding of 0C 00 / payload 10 00).
     Bytes req = SonyMdr::Encode(SonyMdr::kTypeCommand, 0, { 0x10, 0x00 });
     assert((req == Bytes{ 0x3E, 0x0C, 0x00, 0x00, 0x00, 0x00, 0x02, 0x10, 0x00, 0x1E, 0x3C }));
