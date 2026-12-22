@@ -12,7 +12,7 @@ void HidDev::Flush() {pending.clear();}
 bool HidDev::SetFeature(const std::vector<BYTE>&) {return false;}
 bool HidDev::Write(const std::vector<BYTE>& q,int) {
  ++writes;assert(q.size()==64 && q[0]==8 && q[2]==0x72 && q[3]==2 && q[7]==1);
- bool nk=c_.pid==0x1216, cable=c_.pid==0x1154;
+ bool nk=c_.pid==0x1216 || c_.pid==0x133F, cable=c_.pid==0x1154;
  assert(q[5]==(cable?0:1));
  if(nk){unsigned sum=0;for(size_t i=2;i<q.size();++i)sum+=q[i];assert(q[1]==(sum&255));}
  else assert(q[1]==0x7D && (q[6]==7 || (cable&&q[6]==8)));
@@ -26,6 +26,15 @@ std::wstring HidProduct(const HidColl&){return L"";}
 HidColl Coll(USHORT pid){HidColl c;c.vid=0x373B;c.pid=pid;c.caps.UsagePage=0xFF05;c.caps.Usage=1;c.caps.InputReportByteLength=c.caps.OutputReportByteLength=64;return c;}
 PollContext Poll(std::vector<HidColl> h){opens=writes=0;PollContext c;c.colls=h;PollAtkBitmouse(c);return c;}
 int main(){
+ {
+    auto other = Coll(0x133F);
+    other.caps.UsagePage = 0xFFB3;
+    auto pair = Poll({other, Coll(0x133F), Coll(0x1216)});
+    assert(opens == 2 && pair.out.size() == 2);
+    const auto& mouse = pair.out[1];
+    assert(mouse.key == L"atknk:133F" && mouse.name == L"VXE R1 SE Plus");
+    assert(mouse.percent == 46 && mouse.charging && pair.IsClaimed(0x373B, 0x133F));
+ }
  for(USHORT pid:{USHORT(0x1154),USHORT(0x124F),USHORT(0x1155)}){auto c=Poll({Coll(pid)});assert(c.out.size()==1&&c.out[0].percent==46&&c.out[0].charging==(pid==0x1154)&&c.out[0].key==L"atkzero:1154");}
  auto c=Poll({Coll(0x1155),Coll(0x124F),Coll(0x1154)});assert(c.out.size()==1&&c.out[0].via==L"USB cable"&&opens==1);assert(c.IsClaimed(0x373B,0x1155)&&c.IsClaimed(0x373B,0x124F));
  for(BYTE n:{BYTE(0),BYTE(100),BYTE(101)}){level=n;auto c=Poll({Coll(0x124F)});assert(c.out.size()==(n<=100?1u:0u));}
