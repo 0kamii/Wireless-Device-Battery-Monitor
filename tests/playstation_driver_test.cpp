@@ -6,8 +6,10 @@
 #include <cstdio>
 
 namespace {
-int failures = 0, featureReads = 0, writableOpens = 0;
+int failures = 0, featureReads = 0, writableOpens = 0, readOnlyOpens = 0, featureOnlyOpens = 0, flushes = 0;
+BYTE lastFeatureId = 0;
 std::vector<std::vector<BYTE>> reports;
+std::vector<std::vector<BYTE>> reportsAfterFeature;
 size_t next = 0;
 const char* current = "";
 
@@ -16,12 +18,14 @@ void Check(bool ok, const char* expression, int line) {
 }
 #define CHECK(x) Check((x), #x, __LINE__)
 
-HidColl Pad(USHORT pid, bool bluetooth) {
+HidColl Pad(USHORT pid, bool bluetooth, bool btDisconnected = false) {
     HidColl c;
     c.vid = 0x054C; c.pid = pid;
     c.path = bluetooth ? L"bt-pad" : L"usb-pad";
+    c.btDisconnected = btDisconnected;
     c.caps.UsagePage = 0x01; c.caps.Usage = 0x05;
     c.caps.InputReportByteLength = bluetooth ? 78 : 64;
+    c.caps.FeatureReportByteLength = bluetooth ? 547 : 64;
     return c;
 }
 std::vector<BYTE> Report(BYTE id, size_t len, size_t at, BYTE value) {
@@ -30,26 +34,39 @@ std::vector<BYTE> Report(BYTE id, size_t len, size_t at, BYTE value) {
     r[at] = value;
     return r;
 }
-PollContext Run(const char* name, HidColl c, std::vector<std::vector<BYTE>> queued) {
+PollContext Run(const char* name, HidColl c, std::vector<std::vector<BYTE>> queued,
+                bool allowSwitch = false, std::vector<std::vector<BYTE>> afterFeature = {}) {
     current = name;
-    featureReads = writableOpens = 0;
+    featureReads = writableOpens = readOnlyOpens = featureOnlyOpens = flushes = 0;
+    lastFeatureId = 0;
     reports = std::move(queued);
+    reportsAfterFeature = std::move(afterFeature);
     next = 0;
+    SetPlayStationBtFullReports(allowSwitch);
     PollContext ctx;
     ctx.colls = { c };
     PollPlayStation(ctx);
-    CHECK(featureReads == 0);   // never switches the pad's report mode
-    CHECK(writableOpens == 0);  // a read handle is enough
+    SetPlayStationBtFullReports(false);
+    if (!allowSwitch) CHECK(featureReads == 0);   // never switches the pad's report mode by default
+    CHECK(writableOpens == 0);  // a read/feature handle is enough
     return ctx;
 }
 }  // namespace
 
 bool HidDev::Open(const HidColl& c) { c_ = c; ++writableOpens; return true; }
-bool HidDev::OpenReadOnly(const HidColl& c) { c_ = c; return true; }
+bool HidDev::OpenReadOnly(const HidColl& c) { c_ = c; ++readOnlyOpens; return true; }
+bool HidDev::OpenFeatureOnly(const HidColl& c) { c_ = c; ++featureOnlyOpens; return true; }
 void HidDev::Close() {}
-bool HidDev::GetFeature(BYTE, std::vector<BYTE>& out) {
+void HidDev::Flush() { ++flushes; }
+bool HidDev::GetFeature(BYTE id, std::vector<BYTE>& out) {
     ++featureReads;
+    lastFeatureId = id;
     out.assign(41, 0);
+    out[0] = id;
+    if (!reportsAfterFeature.empty()) {
+        reports = reportsAfterFeature;
+        next = 0;
+    }
     return true;
 }
 int HidDev::Read(std::vector<BYTE>& out, int) {
@@ -101,6 +118,76 @@ int main() {
         // A USB pad that sends nothing is not listed.
         PollContext ctx = Run("usb silent", Pad(0x0CE6, false), {});
         CHECK(ctx.out.empty());
+    }
+    {
+        // Disconnected Bluetooth DualSense whose stale HID node stays present on Windows:
+        // reported as disconnected without opening/polling the dead handle.
+        PollContext ctx = Run("dualsense bt disconnected", Pad(0x0CE6, true, true), {});
+        CHECK(readOnlyOpens == 0);
+        CHECK(ctx.out.size() == 1);
+        if (!ctx.out.empty()) {
+            CHECK(!ctx.out[0].connected);
+            CHECK(ctx.out[0].percent == -1);
+            CHECK(ctx.out[0].via == L"Bluetooth");
+            CHECK(ctx.out[0].note.empty());
+        }
+        CHECK(ctx.IsClaimed(0x054C, 0x0CE6));
+    }
+    {
+        // Same for DualShock 4 over Bluetooth.
+        PollContext ctx = Run("ds4 bt disconnected", Pad(0x09CC, true, true), {});
+        CHECK(readOnlyOpens == 0);
+        CHECK(ctx.out.size() == 1);
+        if (!ctx.out.empty()) {
+            CHECK(!ctx.out[0].connected);
+            CHECK(ctx.out[0].percent == -1);
+            CHECK(ctx.out[0].via == L"Bluetooth");
+            CHECK(ctx.out[0].note.empty());
+        }
+        CHECK(ctx.IsClaimed(0x054C, 0x09CC));
+    }
+    {
+        // Opt-in enabled, DualSense already sending full 0x31 reports: does not touch feature reports.
+        PollContext ctx = Run("dualsense bt opt-in already full", Pad(0x0CE6, true), { Report(0x31, 78, 54, 0x06) }, true);
+        CHECK(featureReads == 0);
+        CHECK(featureOnlyOpens == 0);
+        CHECK(ctx.out.size() == 1 && ctx.out[0].percent == 65 && !ctx.out[0].charging && ctx.out[0].note.empty());
+    }
+    {
+        // Opt-in enabled, DualSense starts in reduced 0x01 mode: reads feature report 0x05 once and reads 0x31.
+        PollContext ctx = Run("dualsense bt opt-in switch from 0x01", Pad(0x0CE6, true),
+                              { Report(0x01, 10, 8, 0) }, true, { Report(0x31, 78, 54, 0x08) });
+        CHECK(featureReads == 1);
+        CHECK(lastFeatureId == 0x05);
+        CHECK(featureOnlyOpens == 1);
+        CHECK(flushes == 1);
+        CHECK(ctx.out.size() == 1 && ctx.out[0].percent == 85 && !ctx.out[0].charging && ctx.out[0].note.empty());
+    }
+    {
+        // Opt-in enabled, DualShock 4 starts in reduced 0x01 mode: reads feature report 0x05 once and reads 0x11.
+        PollContext ctx = Run("ds4 bt opt-in switch from 0x01", Pad(0x09CC, true),
+                              { Report(0x01, 10, 8, 0) }, true, { Report(0x11, 78, 32, 0x04) });
+        CHECK(featureReads == 1);
+        CHECK(lastFeatureId == 0x05);
+        CHECK(featureOnlyOpens == 1);
+        CHECK(flushes == 1);
+        CHECK(ctx.out.size() == 1 && ctx.out[0].percent == 45 && !ctx.out[0].charging && ctx.out[0].note.empty());
+    }
+    {
+        // Opt-in enabled, idle DualSense sends nothing until switched: switches once after passive window.
+        PollContext ctx = Run("dualsense bt opt-in switch from silent", Pad(0x0CE6, true),
+                              {}, true, { Report(0x31, 78, 54, 0x05) });
+        CHECK(featureReads == 1);
+        CHECK(lastFeatureId == 0x05);
+        CHECK(ctx.out.size() == 1 && ctx.out[0].percent == 55 && ctx.out[0].note.empty());
+    }
+    {
+        // Opt-in enabled, disconnected Bluetooth DualSense: never opens or reads feature reports.
+        PollContext ctx = Run("dualsense bt opt-in disconnected", Pad(0x0CE6, true, true), {}, true);
+        CHECK(readOnlyOpens == 0);
+        CHECK(featureOnlyOpens == 0);
+        CHECK(featureReads == 0);
+        CHECK(ctx.out.size() == 1 && !ctx.out[0].connected && ctx.out[0].percent == -1);
     }
     if (failures) return 1;
     std::puts("PlayStation driver tests passed");

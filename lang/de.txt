@@ -325,5 +325,7 @@ Recent session: {runtime} = Letzte Ladung: {runtime}
 Historical average: {runtime} = Durchschnitt: {runtime}
 Battery health unavailable = Batteriezustand nicht verfügbar.
 ~{days} days = ~{days} Tg.
+Read battery without Steam / game (extended Bluetooth mode) = Akku direkt ohne Steam/Spiel lesen (erweiterter Bluetooth-Modus)
+Switches Bluetooth PlayStation controllers to extended reports so BatteryHub can read the battery right away. Steam and modern games with DualSense support handle this, but older games without Steam, browsers and joy.cpl may not see input until you reconnect the controller. Enable extended Bluetooth mode? = Schaltet Bluetooth-PlayStation-Controller in den erweiterten Modus, damit BatteryHub den Akkustand sofort lesen kann. Steam und moderne Spiele mit DualSense-Unterstützung kommen damit klar, ältere Spiele ohne Steam, Browser und joy.cpl erkennen bis zum nächsten Aus- und Einschalten aber eventuell keine Eingaben mehr. Erweiterten Bluetooth-Modus aktivieren?
 Touchpad = Touchpad
 
