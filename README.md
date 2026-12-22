@@ -349,7 +349,7 @@ Redragon M602-KS battery percentage was verified on the 2.4 GHz receiver (`258A:
 | **Logitech / SteelSeries / VALKYRIE mice and headsets** | X3 SUPERSTRIKE `046D:C0A9` and G305 X `046D:C0A4` on the cable; Aerox 9 Wireless WOW Edition `1038:1874`; Arctis Nova 5X `1038:2264`; Arctis Nova 7 WOW Edition `1038:22AB`; VK M5 EVO `374A:A334` | HID++, SteelSeries and RongYuan queries |
 | **Gamepads** | GameSir G7 Pro `3537:1022`, `3537:6700`, `3537:6701`; MOJHON-type pads `413D:2204`, `413D:2106`, `3537:2106` | G7 Pro 8K and BLITZ 2 queries |
 | **Sony** | INZONE H9 / H7 `054C:0E4C`, H5 `054C:0EC0` | Listens for the PULSE 3D status report |
-| **Other mice** | Philips Evnia 8K receiver `25AA:400F`; Acer OMR404 `248A:FF41`; ARDOR GAMING Fury Plus `248A:FF43`; RAKK Kaptan `248A:FF4B`; Sinowealth receiver `258A:0138`; 2.4 GHz dongles `32C2:0018`, `32C2:0012`, `32C2:0025`, `32C2:FF00`, `1EA7:0169`, `1EA7:0067`, `1EA7:0002` | Compx, Telink, Sinowealth and Raigor queries |
+| **Other mice** | Philips Evnia 8K receiver `25AA:400F`; Acer OMR404 `248A:FF41`; ARDOR GAMING Fury Plus `248A:FF43`; RAKK Kaptan `248A:FF4B`; EWEADN A5 receiver `258A:0138` (query and reply captured by an owner at 100% only, no charging state); 2.4 GHz dongles `32C2:0018`, `32C2:0012`, `32C2:0025`, `32C2:FF00`, `1EA7:0169`, `1EA7:0067`, `1EA7:0002` | Compx, Telink and Raigor queries; feature report `09` from the EWEADN app's own query |
 
 **Tested on real hardware:**
 

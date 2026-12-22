@@ -186,6 +186,28 @@ void TestOtherFamilies() {
     CHECK(out.size() == 1 && out[0].percent == 83 && out[0].charging && out[0].via == L"USB cable");
 }
 
+void TestFeature09() {
+    const HidColl c = Coll(0x258A, 0x0138, 0xFF02, 2, 8, 0, 520);
+    const Bytes request = { 0x09, 0x0C, 0x09, 0x01, 0x01, 0x00, 0x01, 0x00 };
+    // Captured (#5110): the EWEADN app's request and the receiver's reply, 100 %.
+    auto out = Poll(PollKnownReceivers, c, [&](const Bytes& q) {
+        CHECK(q == request && Sum(q, 2, 8) == q[1]);
+        feature = Padded({ 0x09, 0x0C, 0x09, 0x01, 0x01, 0x00, 0x01, 0x00, 0x64 }, 520);
+    });
+    CHECK(out.size() == 1 && sent == 1 && out[0].percent == 100 && !out[0].charging);
+    CHECK(out[0].key == L"known:258A:0138" && out[0].kind == DeviceKind::Mouse && out[0].via == L"2.4 GHz receiver");
+    // The request read back, a level over 100, another command's reply, a short reply: nothing is shown.
+    for (const Bytes& bad : { Padded(request, 520), Padded({ 0x09, 0x0C, 0x09, 0x01, 0x01, 0x00, 0x01, 0x00, 101 }, 520),
+                              Padded({ 0x09, 0x09, 0x07, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01 }, 520), request }) {
+        Unplug(PollKnownReceivers);
+        CHECK(Poll(PollKnownReceivers, c, [&](const Bytes&) { feature = bad; }).empty() && sent == 1);
+    }
+    Unplug(PollKnownReceivers);
+    // The receiver's other collections get no request.
+    CHECK(Poll(PollKnownReceivers, Coll(0x258A, 0x0138, 0xFF00, 1, 0, 0, 8), nullptr).empty() && sent == 0);
+    CHECK(Poll(PollKnownReceivers, Coll(0x258A, 0x0138, 0xFF00, 1, 0, 0, 1032), nullptr).empty() && sent == 0);
+}
+
 Bytes NrfReply(BYTE type, BYTE percent) {
     Bytes r = Padded({ 0x41, 0, type, 1, 0, 0, percent }, 64);
     r[63] = (BYTE)(0xA1 - Sum(r, 0, 63));
@@ -411,6 +433,7 @@ int main() {
     TestSilentDeviceIsLeftAlone();
     TestEvision();
     TestOtherFamilies();
+    TestFeature09();
     TestDarmoshark();
     TestMojhonBlitz2();
     TestDeluxFamily();

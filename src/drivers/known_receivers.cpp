@@ -11,6 +11,12 @@
 //   * IQUNIX Receiver 320F:5048, EVision query (issue #4854). Its reply does not echo the request id, byte 7
 //     is 01, the level is byte 8 and byte 9 is not a charging flag:
 //       04 00 00 1A 00 00 00 01 3A 01 = 58%
+//
+// From an owner's capture, not run on the hardware:
+//   * 258A:0138 (EWEADN A5 and others), feature report 09 as the EWEADN app sends it (issue #5110). The app's
+//     request and the reply, which repeats it and adds the level (byte 1 = sum of the bytes after it in the request):
+//       09 0C 09 01 01 00 01 00    ->    09 0C 09 01 01 00 01 00 64 = 100%
+//     The mouse also sent 09 0A 05 64 by itself. Only 100% has been captured, and no charging flag is known.
 // Everything else is untested on hardware. ATK / VXE ids follow the protocol ATK HUB names for each product
 // (kysona_not_compx.h). Raigor ids show the FFB5:0001 8-byte collection of raigor.cpp's dongles.
 //
@@ -20,12 +26,13 @@
 #include "ask.h"
 #include "family_readers.h"
 
+#include <algorithm>
 #include <map>
 
 namespace {
 
 enum class Family { Compx, Bitmouse, Holtek, DriverCore, Launcher, Icarus, Raigor, Telink, Sinowealth, Evision,
-                    Iqunix, EvisionMouse, Semico, Yjx, Blk };
+                    Iqunix, EvisionMouse, Semico, Yjx, Blk, Feature09 };
 
 struct Known {
     USHORT vid, pid;
@@ -127,8 +134,8 @@ const Known kKnown[] = {
     { 0x248A, 0xFF41, Family::Telink, L"Acer OMR404" },
     { 0x248A, 0xFF43, Family::Telink, L"ARDOR GAMING Fury Plus" },
     { 0x248A, 0xFF4B, Family::Telink, L"RAKK Kaptan" },
+    { 0x258A, 0x0138, Family::Feature09, nullptr },  // EWEADN A5; the id is not EWEADN's own, so no model name
     // Sinowealth mice (sinowealth_receiver.cpp)
-    { 0x258A, 0x0138, Family::Sinowealth, nullptr },
     { 0x258A, 0x002E, Family::Sinowealth, L"HATOR Pulsar" },
     // EVision keyboards
     { 0x320F, 0x5048, Family::Iqunix, L"IQUNIX keyboard" },
@@ -249,6 +256,7 @@ bool Matches(Family family, const HidColl& c) {
         case Family::Raigor: return at(0xFFB5, 0x0001) && in == 8 && out == 8;
         case Family::Telink: return at(0x008C, 0x0001) && in == 33 && out == 33 && feat == 1001;
         case Family::Sinowealth: return c.iface == 1 && at(0xFF00, 0x0001) && feat == 8 && in == 0 && out == 0;
+        case Family::Feature09: return c.iface == 1 && at(0xFF02, 0x0002) && feat == 520 && in == 8 && out == 0;
         case Family::Semico: return c.iface == 0 && at(0xFF02, 0x0002) && in == 65 && out == 65;
         case Family::Blk: return at(0xFF90, 0x0001) && in == 64 && out == 64;
         case Family::Yjx: return at(0xFF01, 0x0010) && in == 65 && out == 65;
@@ -300,6 +308,21 @@ bool ReadEvisionMouse(HidDev& d, DeviceStatus& s) {
     });
 }
 
+bool ReadFeature09(HidDev& d, DeviceStatus& s) {
+    const std::vector<BYTE> request = { 0x09, 0x0C, 0x09, 0x01, 0x01, 0x00, 0x01, 0x00 };
+    if (!d.SetFeature(request)) return false;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        Sleep(60);  // the app reads 20 to 60 ms after asking
+        std::vector<BYTE> r;
+        if (!d.GetFeature(0x09, r) || r.size() < 9 || !std::equal(request.begin(), request.end(), r.begin())) continue;
+        // 0 is also what the padded request itself would read back as, so it is not taken as a level.
+        if (r[8] < 1 || r[8] > 100) continue;
+        s.percent = r[8];
+        return true;
+    }
+    return false;
+}
+
 // True when the receiver answered the family's query with a valid reply.
 bool ReadBattery(Family family, const HidColl& c, DeviceStatus& s) {
     int percent = -1;
@@ -313,6 +336,7 @@ bool ReadBattery(Family family, const HidColl& c, DeviceStatus& s) {
         case Family::EvisionMouse: return d.Open(c) && ReadEvisionMouse(d, s);
         case Family::Semico: return d.Open(c) && SemicoQuery(d, s);
         case Family::Sinowealth: return d.OpenFeatureOnly(c) && SinowealthQuery(d, s);
+        case Family::Feature09: return d.OpenFeatureOnly(c) && ReadFeature09(d, s);
         case Family::Telink: return TelinkStatusRead(c, c.vid, s);
         case Family::Bitmouse:
             if (!d.Open(c)) return false;
