@@ -42,7 +42,7 @@ bool HidDev::GetFeature(BYTE reportId, std::vector<BYTE>& out) {
     out[0] = reportId;
     return true;
 }
-std::wstring HidProduct(const HidColl&) { return L"MCHOSE L7 Ultra+"; }
+std::wstring HidProduct(const HidColl& c) { return c.vid == 0x41E4 ? L"MCHOSE A5 V2 Ultra" : L"MCHOSE L7 Ultra+"; }
 std::wstring Hex4(USHORT v) {
     wchar_t text[8];
     swprintf(text, 8, L"%04X", v);
@@ -69,6 +69,22 @@ int main() {
     other[2] = 0xE4 ^ 0xFF;
     other[3] = 0x41 ^ 0xFF;
     assert(Poll(0x3837, 0x100C, other).out.size() == 1);
+    auto wired = other;
+    wired[4] = 0x01 ^ 0xFF;
+    wired[5] = 0x11 ^ 0xFF;
+    wired[10] = 0xFF;
+    wired[12] = 0xFE;
+    auto usb = Poll(0x41E4, 0x1101, wired);
+    assert(usb.out.size() == 1 && usb.out.front().percent == 81 && usb.out.front().charging);
+    assert(usb.out.front().via == L"USB cable" && usb.IsClaimed(0x3837, 0x100C));
+    assert(usb.out.front().key == Poll(0x3837, 0x100C, other).out.front().key);
+    assert(Poll(0x41E4, 0x2116, wired).out.empty());
+    wired[11] = 100 ^ 0xFF;
+    wired[12] = 0xFF;
+    auto full = Poll(0x41E4, 0x1101, wired);
+    assert(full.out.size() == 1 && full.out.front().via == L"USB cable" && !full.out.front().charging);
+    wired[11] = 101 ^ 0xFF;
+    assert(!Poll(0x41E4, 0x1101, wired).IsClaimed(0x3837, 0x100C));
     other[2] = 0x53 ^ 0xFF;
     other[3] = 0x52 ^ 0xFF;
     assert(Poll(0x5253, 0x1020, other).out.size() == 1);
