@@ -198,6 +198,10 @@ test: test-update-core test-update-win test-update-signature
 	./build/hyperx_dart_driver_test.exe
 	$(CXX) -std=c++17 -O2 -Wall -Isrc tests/jbl_speaker_protocol_test.cpp -o build/jbl_speaker_protocol_test.exe
 	./build/jbl_speaker_protocol_test.exe
+	$(CXX) -std=c++17 -O2 -Wall tests/ikf_protocol_test.cpp -o build/ikf_protocol_test.exe
+	./build/ikf_protocol_test.exe
+	$(CXX) $(CXXFLAGS) tests/ikf_driver_test.cpp src/drivers/ikf.cpp -o build/ikf_driver_test.exe
+	./build/ikf_driver_test.exe
 	$(CXX) $(CXXFLAGS) tests/jbl_quantum810_driver_test.cpp src/drivers/jbl.cpp -o build/jbl_quantum810_driver_test.exe
 	./build/jbl_quantum810_driver_test.exe
 	$(CXX) $(CXXFLAGS) tests/hyperx_cloud_flight_s_driver_test.cpp src/drivers/hyperx.cpp -o build/hyperx_cloud_flight_s_driver_test.exe

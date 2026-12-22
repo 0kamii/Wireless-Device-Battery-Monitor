@@ -134,6 +134,7 @@ void PollFractal(PollContext& ctx);   // Fractal Design Scape headset (dongle or
 void PollJabra(PollContext& ctx);     // Jabra GNP headsets, on USB or behind a Link dongle
 void PollJblSpeaker(PollContext& ctx); // JBL Flip 7 / Charge 6 over Bluetooth LE (refreshed on its own thread)
 void PollJbl(PollContext& ctx);       // JBL Quantum wireless headsets (HIDV1 and HIDV3)
+void PollIkf(PollContext& ctx);       // iKF 2.4 GHz headsets on receivers 38B1:3411/3412/3418/3419/341A
 void PollRog(PollContext& ctx);       // ASUS ROG keyboards, mice and the Pelta headset
 void PollZowie(PollContext& ctx);     // BenQ ZOWIE EC-CW / DW / U2 mice
 void PollRoyalKludge(PollContext& ctx);  // Royal Kludge MG6 Pro (VID 2E3C, QiWang protocol)
