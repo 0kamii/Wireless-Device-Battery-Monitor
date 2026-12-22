@@ -210,6 +210,7 @@ std::vector<DeviceStatus> PollAllDevices() {
     PollAula(ctx);           // AULA / MCHOSE wireless keyboards
     PollNinjutso(ctx);       // Sora V2 / Ten on their 1K receivers
     PollRapoo(ctx);          // Rapoo VT gaming mice (passive status reports)
+    PollSonyPulse3d(ctx);    // Sony Pulse 3D / Gold / Platinum wireless headsets
     return DedupeByKey(std::move(ctx.out));
 }
 

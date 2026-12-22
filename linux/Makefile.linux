@@ -113,6 +113,7 @@ DRIVERS := \
     src/drivers/sonix.cpp \
     src/drivers/sprime.cpp \
     src/drivers/steam_controller.cpp \
+    src/drivers/sony_pulse3d.cpp \
     src/drivers/steelseries.cpp \
     src/drivers/steelseries_elite.cpp \
     src/drivers/switch_pro.cpp \
