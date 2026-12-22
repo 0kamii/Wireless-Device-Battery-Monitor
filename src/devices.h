@@ -42,6 +42,7 @@ struct DeviceStatus {
     // vendor drivers and Windows' Bluetooth battery service; also used to disconnect idle controllers.
     std::wstring btContainer;
     bool showLastBatteryOffline = false;  // show the last reading, dimmed, when the receiver reports no link
+    unsigned retryAfterMs = 0;  // nonzero: withhold this provisional reading and poll again after this delay
 };
 
 // Drops repeats of the same device. Two nodes can describe one physical device (a mouse behind its

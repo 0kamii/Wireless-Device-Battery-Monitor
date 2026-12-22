@@ -24,6 +24,18 @@ constexpr unsigned long kPoll = 60000;
 int main() {
     using namespace refresh_policy;
 
+    // A pending confirmation only shortens the wait and leaves other devices in order.
+    {
+        Results list = { Dev(L"a", 32), Dev(L"b", -1), Dev(L"c", 100), Dev(L"d", -1) };
+        list[1].retryAfterMs = 2000;
+        list[3].retryAfterMs = 500;
+        auto early = list;
+        assert(DeferUnconfirmed(early, 250) == 250);
+        assert(DeferUnconfirmed(list, kPoll) == 500);
+        assert(list.size() == 2 && list[0].key == L"a" && list[1].key == L"c");
+        assert(DeferUnconfirmed(list, kPoll) == kPoll && list.size() == 2);
+    }
+
     // Startup keeps the whole schedule even when the first poll looks complete: a device whose link is not
     // up yet is often missing from the results.
     {

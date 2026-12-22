@@ -69,6 +69,7 @@ std::vector<DeviceStatus> PollAllDevices() {
     PollAtkBitmouse(ctx);  // before Kysona, which would probe the NK dongle with the wrong protocol
     PollChimera(ctx);      // Chimera V2 mouse (3554:F512), before Kysona which shares the 3554 vendor id
     PollHub5565Headsets(ctx);  // ATK N9 V2 headsets (373B), before Kysona, which would send them mouse frames
+    PollHecateG5mPro(ctx);
     PollKysona(ctx);
     PollKeychron(ctx);
     PollIChipKeyboard(ctx);

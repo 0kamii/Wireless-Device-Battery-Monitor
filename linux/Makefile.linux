@@ -61,6 +61,7 @@ DRIVERS := \
     src/drivers/gamesir_sapjoy_protocol.cpp \
     src/drivers/glorious.cpp \
     src/drivers/headsetcontrol.cpp \
+    src/drivers/hecate_g5m_pro.cpp \
     src/drivers/hyperx.cpp \
     src/drivers/ikf.cpp \
     src/drivers/jabra.cpp \

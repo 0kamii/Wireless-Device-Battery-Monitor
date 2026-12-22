@@ -1309,14 +1309,17 @@ void OnActivate(GApplication*) {
 void Worker() {
     while (!g.stop) {
         std::vector<DeviceStatus> result = g.demo ? DemoDevices() : PollAllDevices();
+        // Keep the device visible with its level unknown while the driver waits for confirmation.
+        unsigned waitMs = g.pollSeconds.load() * 1000U;
+        for (const auto& s : result)
+            if (s.retryAfterMs) waitMs = std::min(waitMs, s.retryAfterMs);
         {
             std::lock_guard<std::mutex> lock(g.mu);
             g.pending = std::move(result);
         }
         g_main_context_invoke(nullptr, PushResults, nullptr);
         std::unique_lock<std::mutex> lock(g.mu);
-        int waitSec = g.pollSeconds.load();
-        g.cv.wait_for(lock, std::chrono::seconds(waitSec), [&] { return g.stop || g.wake; });
+        g.cv.wait_for(lock, std::chrono::milliseconds(waitMs), [&] { return g.stop || g.wake; });
         g.wake = false;
     }
 }
