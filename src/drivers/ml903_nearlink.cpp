@@ -13,6 +13,7 @@
 // read-only HID communication with a real ML903 NearLink receiver.
 
 #include "drivers.h"
+#include "family_readers.h"
 
 namespace {
 
@@ -53,6 +54,29 @@ bool QueryMl903Battery(const HidColl& c, int& percent) {
 }
 
 }  // namespace
+
+// Other mice on the same NearLink collection (known_receivers.cpp). Their 8K receivers take 256-byte requests; the
+// reply is found by its A1 02 header and the 02 25 marker in front of the level, as on the ML903. VGN's client reads
+// the same item (command 2, item 25h) on its Falcon3 / F1 V2 Extreme receivers (vgn_protocol.cpp).
+bool NearLinkQueryBattery(const HidColl& c, int& percent) {
+    HidDev d;
+    if (!d.Open(c)) return false;
+    d.Flush();
+    std::vector<BYTE> request(c.outLen(), 0);
+    request[0] = 0xA0;
+    request[1] = 0x02;
+    if (!d.Write(request)) return false;
+    const ULONGLONG end = GetTickCount64() + kTimeoutMs;
+    std::vector<BYTE> r;
+    for (;;) {
+        const LONGLONG left = (LONGLONG)end - (LONGLONG)GetTickCount64();
+        if (left <= 0 || d.Read(r, (int)left) < 0) return false;
+        if (r.size() < 23 || r[0] != 0xA1 || r[1] != 0x02 || r[20] != 0x02 || r[21] != 0x25) continue;
+        if (r[22] < 1 || r[22] > 100) return false;
+        percent = r[22];
+        return true;
+    }
+}
 
 void PollMl903Nearlink(PollContext& ctx) {
     for (USHORT pid : kPids) {

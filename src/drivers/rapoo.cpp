@@ -19,6 +19,7 @@
 //    FF00:0002 collection. Rapoo Hub's VT_nrf54L decoder reads report 07 at any length and only
 //    takes the optional fields when present, so state/percent at bytes 7/8 still fit; the mouse
 //    PID at 13..14 does not, so identity falls back to the receiver PID (same rapoo:4617 key).
+//    The VT2 Max receiver 1423 and the VT7 Max cable 4616 show the same 13-byte collection (device requests, untested).
 //  * Rapoo Gaming Device 24AE:1214 (Discord report) lists the same layout as that 1417 revision:
 //    FF00:000E and FF00:0002, no firmware collection (plus FF0B:0104), so its 13-byte FF00:0002 is
 //    read the same way. The frames must still pass every check of the Nordic decoder; untested.
@@ -77,7 +78,9 @@ bool IsLegacyVT3Pro(USHORT pid) {
            pid == 0x185A || pid == 0x1200 || pid == 0x1205 ||
            // device requests with the same collection (untested)
            pid == 0x1211 || pid == 0x1214 || pid == 0x1227 || pid == 0x1230 || pid == 0x1231 || pid == 0x1235 ||
-           pid == 0x1213 || pid == 0x1845 || pid == 0x184B || pid == 0x1861;
+           pid == 0x1213 || pid == 0x1845 || pid == 0x184B || pid == 0x1861 ||
+           pid == 0x1601 || pid == 0x1844 || pid == 0x1846 || pid == 0x1847 || pid == 0x1849 || pid == 0x1851 ||
+           pid == 0x1870 || pid == 0x1871;
 }
 
 // Keep open handles between polls (like PollXenta) so Windows buffers passive status reports
@@ -128,7 +131,7 @@ void PollRapoo(PollContext& ctx) {
         for (const HidColl* c : ctx.Find(vid, pid, [pid](const HidColl& c) {
                  // The other vendor collections are for configuration/firmware, not battery.
                  return c.page() == 0xFF00 && c.usage() == 0x0002 &&
-                        (c.inLen() == 16 || c.inLen() == 19 || (c.inLen() == 13 && (pid == 0x1417 || pid == 0x1214)) ||
+                        (c.inLen() == 16 || c.inLen() == 19 || (c.inLen() == 13 && (pid == 0x1417 || pid == 0x1214 || pid == 0x1423 || pid == 0x4616)) ||
                          (c.inLen() == 7 && IsLegacyVT3Pro(pid)));
              })) {
             present.insert(c->path);

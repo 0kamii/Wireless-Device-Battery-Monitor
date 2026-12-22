@@ -8,6 +8,9 @@
 // the N9 Ultra ids to the same model and serial settings, see
 // github.com/wushuai0802/myfinder-device-battery engine/upstream-protocols.md). The N9 Ultra
 // reports its level in 10 % steps. The newer N9 V2 headsets use a different (HID) protocol.
+// Havit's software uses the same serial protocol for 3206:0861 / 0871 / 0881 (Fuxi-H6, E-Dra EH496W, Edge Wireless,
+// H898; issue #1056) but opens with an encrypted handshake that is not implemented here, and only some of these units
+// have a COM port. They are listed only when they answer the plain request. Untested.
 // If the ATK desktop app is running it holds the port and the headset is skipped.
 #include "drivers.h"
 
@@ -16,17 +19,21 @@
 #include <devguid.h>
 
 #include <cwctype>
+#include <map>
 #include <string>
 
 namespace {
 
-struct Model { USHORT pid; const wchar_t* name; bool wired; };
+struct Model { USHORT pid; const wchar_t* name; bool wired; USHORT vid = 0x373B; };
 
 constexpr Model kModels[] = {
     { 0x11CB, L"ATK N9 Pro", false },
     { 0x11CA, L"ATK N9 Pro", true },
     { 0x1204, L"ATK N9 Ultra", false },
     { 0x1203, L"ATK N9 Ultra", true },
+    { 0x0861, L"Fuxi-H6", false, 0x3206 },
+    { 0x0871, L"Edge Wireless", false, 0x3206 },
+    { 0x0881, L"H898 Wireless", false, 0x3206 },
 };
 
 struct Port { std::wstring name; const Model* model; };
@@ -43,7 +50,7 @@ std::vector<Port> FindPorts() {
         for (auto& ch : id) ch = towupper(ch);
         const Model* model = nullptr;
         for (const Model& m : kModels)
-            if (id.find(L"VID_373B&PID_" + Hex4(m.pid)) != std::wstring::npos) model = &m;
+            if (id.find(L"VID_" + Hex4(m.vid) + L"&PID_" + Hex4(m.pid)) != std::wstring::npos) model = &m;
         if (!model) continue;
         HKEY k = SetupDiOpenDevRegKey(di, &dd, DICS_FLAG_GLOBAL, 0, DIREG_DEV, KEY_READ);
         if (k == INVALID_HANDLE_VALUE) continue;
@@ -116,15 +123,22 @@ private:
 }  // namespace
 
 void PollAtkSerial(PollContext& ctx) {
+    struct Pace { int misses = 0; ULONGLONG nextAsk = 0; };
+    static std::map<USHORT, Pace> paces;  // the untested 3206 ids: five tries, then every 10 minutes
     for (const Port& p : FindPorts()) {
-        USHORT pid = p.model->pid;
-        if (ctx.IsClaimed(0x373B, pid)) continue;
+        USHORT pid = p.model->pid, vid = p.model->vid;
+        const bool unproven = vid != 0x373B;
+        if (ctx.IsClaimed(vid, pid) || (unproven && GetTickCount64() < paces[pid].nextAsk)) continue;
         Serial port(p.name);
         if (!port.ok()) continue;  // in use (ATK app open) or not a working port
         std::vector<BYTE> data;
-        if (!port.Command(0x00, 0x04, data)) continue;
+        if (!port.Command(0x00, 0x04, data) || (unproven && data[1] > 1)) {
+            if (unproven && ++paces[pid].misses >= 5) paces[pid].nextAsk = GetTickCount64() + 10 * 60 * 1000;
+            continue;
+        }
+        paces.erase(pid);
         DeviceStatus s;
-        s.key = L"atk-serial:" + Hex4(pid);
+        s.key = unproven ? L"serial:" + Hex4(vid) + L":" + Hex4(pid) : L"atk-serial:" + Hex4(pid);
         s.name = p.model->name;
         s.kind = DeviceKind::Headset;
         s.via = p.model->wired ? L"USB cable" : L"2.4 GHz receiver";
@@ -133,6 +147,6 @@ void PollAtkSerial(PollContext& ctx) {
             s.percent = Clamp100(data[1] & 0x7F);
             s.charging = (data[1] & 0x80) != 0;
         }
-        ctx.Add(s, 0x373B, pid);
+        ctx.Add(s, vid, pid);
     }
 }

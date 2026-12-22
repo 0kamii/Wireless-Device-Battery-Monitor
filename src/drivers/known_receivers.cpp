@@ -25,6 +25,7 @@
 #include "drivers.h"
 #include "ask.h"
 #include "family_readers.h"
+#include "headset_chips.h"
 
 #include <algorithm>
 #include <map>
@@ -32,7 +33,8 @@
 namespace {
 
 enum class Family { Compx, Bitmouse, Holtek, DriverCore, Launcher, Icarus, Raigor, Telink, Sinowealth, Evision,
-                    Iqunix, EvisionMouse, Semico, Yjx, Blk, Feature09 };
+                    Iqunix, EvisionMouse, Semico, Yjx, Blk,
+                    SemicoMouse, NearLink, Xiberia, Hecate, Feature09 };
 
 struct Known {
     USHORT vid, pid;
@@ -236,6 +238,74 @@ const Known kKnown[] = {
     { 0x36A7, 0xA887, Family::EvisionMouse, L"WLMouse wireless mouse" },
     { 0x38EE, 0x000D, Family::EvisionMouse, L"Akko wireless mouse" },
     { 0x3662, 0x0002, Family::EvisionMouse, L"Wireless gaming mouse" },
+    // Fourth batch of device requests. Untested.
+    // C-Media dongles: C-Media's own Audio Center polls 55 65 01 on every dongle with report 55 (issue #867).
+    // Not here because an owner got no reply: 39A5:3D21 Misiom Aries Pro (issue #5133), 10D6:4801 / 4802.
+    { 0x0D8C, 0x033B, Family::Blk, L"Lunacy Louder" },
+    { 0x0D8C, 0x0331, Family::Blk, L"XIBERIA S21GS PRO" },
+    { 0x0D8C, 0x0347, Family::Blk, L"XIBERIA K03S Wireless 7.1" },
+    { 0x0D8C, 0x0379, Family::Blk, L"Graphite 2 Pro" },
+    { 0x2B0D, 0x0168, Family::Blk, L"Lomz Clear W" },
+    { 0x3299, 0x2725, Family::Blk, L"Crave Pro Wireless" },
+    { 0x1B1C, 0x2A13, Family::Blk, L"Corsair HS35 v3 Wireless" },
+    { 0x10D6, 0x0019, Family::Blk, L"VXE V1" },
+    { 0x38A6, 0x0020, Family::Blk, L"AULA A8" },
+    { 0x38A6, 0x0002, Family::Blk, L"AULA A7" },
+    // XIBERIA / crociris receivers: the three queries documented for this vendor id (headset_chips.cpp, BLK).
+    { 0x36F9, 0xF016, Family::Xiberia, L"XIBERIA K03S" },
+    { 0x36F9, 0xF001, Family::Xiberia, L"XIBERIA T10 Wireless" },
+    { 0x36F9, 0xF002, Family::Xiberia, L"XIBERIA K06S Wireless" },
+    { 0x36F9, 0xF008, Family::Xiberia, L"crociris T7" },
+    { 0x36F9, 0xF009, Family::Xiberia, L"crociris T7 GT" },
+    { 0x36F9, 0xF027, Family::Xiberia, L"XIBERIA K03S V2 PRO" },
+    { 0x36F9, 0xC004, Family::Xiberia, L"XIBERIA DM01 MAX" },
+    { 0x36F9, 0xC006, Family::Xiberia, L"XIBERIA WG600S" },
+    { 0x36F9, 0xC007, Family::Xiberia, L"XIBERIA WG800" },
+    { 0x36F9, 0xC009, Family::Xiberia, L"XIBERIA K03S" },
+    { 0x36F9, 0xC010, Family::Xiberia, L"XIBERIA K03S" },
+    { 0x36F9, 0xD009, Family::Xiberia, L"XIBERIA WG550" },
+    // HECATE headsets with the G5 Max's collection (hecate_mojhon.cpp). A009 / A209 are left out: an owner's
+    // probes of the G2 got no answer.
+    { 0x35BB, 0xA008, Family::Hecate, L"HECATE G5 Wireless" },
+    { 0x35BB, 0xA226, Family::Hecate, L"HECATE G3 Max Wireless" },
+    { 0x35BB, 0xA22B, Family::Hecate, L"HECATE G3 Max" },
+    { 0x35BB, 0xA22D, Family::Hecate, L"HECATE G4 Max" },
+    { 0x35BB, 0xA239, Family::Hecate, L"HECATE G2 Max Wireless" },
+    { 0x35BB, 0xA213, Family::Hecate, L"HECATE AIR 3" },
+    { 0x35BB, 0xA217, Family::Hecate, L"HECATE GX03 Ultra" },
+    { 0x35BB, 0xA220, Family::Hecate, L"HECATE G3 Wireless" },
+    { 0x35BB, 0xA221, Family::Hecate, L"HECATE GX05 Master" },
+    { 0x35BB, 0xA228, Family::Hecate, L"HECATE G5 Max" },
+    { 0x35BB, 0xA250, Family::Hecate, L"HECATE SX50" },
+    // NearLink mice
+    { 0x369B, 0x0014, Family::NearLink, L"L8 Max 8K" },
+    { 0x369B, 0x0023, Family::NearLink, L"Thunderobot ML903" },
+    { 0x369B, 0x0044, Family::NearLink, L"L8 Max" },
+    { 0x369B, 0x0144, Family::NearLink, L"L8 Max" },
+    { 0x369B, 0x00B3, Family::NearLink, L"Metapanda P1" },
+    { 0x369B, 0x0184, Family::NearLink, L"IQUNIX Q101 MS" },
+    { 0x369B, 0x0304, Family::NearLink, L"BlackShark mouse" },
+    { 0x363C, 0xED00, Family::NearLink, L"AJAZZ wireless mouse" },
+    { 0x363C, 0xFF93, Family::NearLink, L"G04 Air" },
+    { 0x363C, 0xFF99, Family::NearLink, L"G03 Pro 8K" },
+    { 0x363C, 0xFF9B, Family::NearLink, L"G04 Pro 8K" },
+    { 0x363C, 0xFF9D, Family::NearLink, L"G04 Ultra 8K" },
+    { 0x363C, 0xFF9F, Family::NearLink, L"G03 Ultra 8K" },
+    { 0x24AE, 0x186A, Family::NearLink, L"Rapoo NearLink mouse" },
+    { 0x12D1, 0x10D8, Family::NearLink, L"HUAWEI Mouse CD26-R" },
+    { 0x3973, 0x0213, Family::NearLink, L"X7s Pro Max" },
+    { 0xA8A9, 0x2222, Family::NearLink, L"AJAZZ wireless mouse" },
+    { 0x046A, 0x01D3, Family::NearLink, L"CHERRY M50 Wireless" },
+    // Single ids with the exact collection of a family above
+    { 0x3770, 0x0300, Family::Compx, L"Hitscan 8K mouse" },
+    { 0x373B, 0x129E, Family::Bitmouse, L"ATK ZERO+" },
+    { 0x046A, 0x0133, Family::Holtek, L"CHERRY MW 5500" },
+    { 0x0DB0, 0xE52E, Family::Launcher, L"MSI VERSA WIRELESS MLG" },
+    { 0x145F, 0x0320, Family::Sinowealth, L"Trust REDEX V2" },
+    { 0x12D1, 0x10D1, Family::EvisionMouse, L"HUAWEI Mouse CD26 SE" },
+    { 0x38EE, 0x0028, Family::EvisionMouse, L"Akko 8K wireless mouse" },
+    { 0x0DB0, 0xCBE2, Family::SemicoMouse, L"MSI VERSA 300 WIRELESS" },
+    { 0x17EF, 0x61E7, Family::SemicoMouse, L"Lenovo MK9 Pro" },
 };
 
 constexpr ULONGLONG kSlowIntervalMs = 10 * 60 * 1000;
@@ -257,8 +327,12 @@ bool Matches(Family family, const HidColl& c) {
         case Family::Telink: return at(0x008C, 0x0001) && in == 33 && out == 33 && feat == 1001;
         case Family::Sinowealth: return c.iface == 1 && at(0xFF00, 0x0001) && feat == 8 && in == 0 && out == 0;
         case Family::Feature09: return c.iface == 1 && at(0xFF02, 0x0002) && feat == 520 && in == 8 && out == 0;
+        case Family::SemicoMouse:
         case Family::Semico: return c.iface == 0 && at(0xFF02, 0x0002) && in == 65 && out == 65;
+        case Family::Xiberia:
         case Family::Blk: return at(0xFF90, 0x0001) && in == 64 && out == 64;
+        case Family::NearLink: return at(0xFFA0, 0x0002) && in == 64 && (out == 64 || out == 256);
+        case Family::Hecate: return at(0xFF02, 0x0002) && in == 64 && out == 64;
         case Family::Yjx: return at(0xFF01, 0x0010) && in == 65 && out == 65;
         case Family::EvisionMouse:
         case Family::Evision:
@@ -308,6 +382,33 @@ bool ReadEvisionMouse(HidDev& d, DeviceStatus& s) {
     });
 }
 
+// HECATE G5 Max status (hecate_mojhon.cpp): report D0 on receivers, E0 on cables. Which of the two an id uses is read
+// from its report descriptor, so a collection without them gets no request.
+bool ReadHecate(HidDev& d, DeviceStatus& s) {
+    struct Link { BYTE report, kind; };
+    for (const Link& l : { Link{ 0xD0, 0x0A }, Link{ 0xE0, 0x07 } }) {
+        if (!d.HasInputOutputReport(l.report)) continue;
+        if (AskHid(d, { l.report, 0x35, 0xBB, 0x01 }, 600, [&](const std::vector<BYTE>& r) {
+                if (r.size() < 8 || r[0] != l.report || r[1] != 0x35 || r[2] != 0xBB || r[3] != l.kind || r[4] != 0x00 ||
+                    r[5] != 0x01 || r[6] < 1 || r[6] > 100)
+                    return false;
+                s.percent = r[6];
+                s.charging = r[7] != 0;
+                return true;
+            }))
+            return true;
+    }
+    return false;
+}
+
+bool ReadBlk(const HidColl& c, DeviceStatus& s) {
+    const BlkReading reading = BlkQuery(c);
+    s.percent = reading.percent;
+    s.charging = reading.charging;
+    s.full = reading.full;
+    return reading.answered && !reading.off && reading.percent >= 0;
+}
+
 bool ReadFeature09(HidDev& d, DeviceStatus& s) {
     const std::vector<BYTE> request = { 0x09, 0x0C, 0x09, 0x01, 0x01, 0x00, 0x01, 0x00 };
     if (!d.SetFeature(request)) return false;
@@ -334,6 +435,7 @@ bool ReadBattery(Family family, const HidColl& c, DeviceStatus& s) {
         case Family::Evision: return d.Open(c) && EvisionReadBattery(d, s);
         case Family::Iqunix: return d.Open(c) && ReadIqunix(d, s);
         case Family::EvisionMouse: return d.Open(c) && ReadEvisionMouse(d, s);
+        case Family::SemicoMouse:
         case Family::Semico: return d.Open(c) && SemicoQuery(d, s);
         case Family::Sinowealth: return d.OpenFeatureOnly(c) && SinowealthQuery(d, s);
         case Family::Feature09: return d.OpenFeatureOnly(c) && ReadFeature09(d, s);
@@ -352,13 +454,12 @@ bool ReadBattery(Family family, const HidColl& c, DeviceStatus& s) {
         case Family::Launcher:
             if (!DarmosharkNrfQuery(c, percent)) return false;
             break;
-        case Family::Blk: {  // MCHOSE's first headsets on a C-Media id (mchose_v9pro.cpp)
-            const BlkReading reading = BlkQuery(c);
-            s.percent = reading.percent;
-            s.charging = reading.charging;
-            s.full = reading.full;
-            return reading.answered && !reading.off && reading.percent >= 0;
-        }
+        case Family::Blk: return ReadBlk(c, s);  // MCHOSE's first headsets on a C-Media id (mchose_v9pro.cpp)
+        case Family::Xiberia: return XiberiaQueryBattery(c, s.percent, s.charging) || ReadBlk(c, s);
+        case Family::Hecate: return d.Open(c) && ReadHecate(d, s);
+        case Family::NearLink:
+            if (!NearLinkQueryBattery(c, percent)) return false;
+            break;
         case Family::Yjx:
             if (!MchoseG3Query(c, percent, charging)) return false;
             break;
@@ -433,7 +534,7 @@ void PollKnownReceivers(PollContext& ctx) {
         }
         s.key = L"known:" + Hex4(k.vid) + L":" + Hex4(k.pid);
         s.kind = IsKeyboard(k.family) ? DeviceKind::Keyboard : DeviceKind::Mouse;
-        if (k.family == Family::Blk) s.kind = DeviceKind::Headset;
+        if (k.family == Family::Blk || k.family == Family::Xiberia || k.family == Family::Hecate) s.kind = DeviceKind::Headset;
         if (k.family == Family::Raigor && KindFromCollections(ctx.colls, k.vid, k.pid) == DeviceKind::Keyboard)
             s.kind = DeviceKind::Keyboard;  // these dongles are sold with keyboards as well
         s.via = k.cable ? L"USB cable" : L"2.4 GHz receiver";

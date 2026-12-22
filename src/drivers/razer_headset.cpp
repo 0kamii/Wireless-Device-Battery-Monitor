@@ -87,11 +87,13 @@ std::map<USHORT, Cached> g_cache;
 
 const wchar_t* Name(USHORT pid) {
     if (pid == 0x0A4E || pid == 0x0A55) return L"Razer BlackShark V3 Pro for Xbox";
-    if (pid == 0x101B) return L"Razer BlackShark V3 Pro for PlayStation";
+    if (pid == 0x101B || pid == 0x101C) return L"Razer BlackShark V3 Pro for PlayStation";
+    if (pid == 0x0A51 || pid == 0x0A58) return L"Razer BlackShark V3 for Xbox";
+    if (pid == 0x101E) return L"Razer BlackShark V3 for PlayStation";
     return (pid == 0x0576 || pid == 0x0577) ? L"Razer BlackShark V3 Pro" : L"Razer BlackShark V3";
 }
 // The lower id of each pair is the USB cable, the higher one the wireless receiver (0579 cable / 057A receiver).
-bool Cable(USHORT pid) { return pid == 0x0576 || pid == 0x0579 || pid == 0x0A4E; }
+bool Cable(USHORT pid) { return pid == 0x0576 || pid == 0x0579 || pid == 0x0A4E || pid == 0x0A51 || pid == 0x101C; }
 
 // ---- BlackShark V2 HyperSpeed: MediaTek vendor HID (NOT V2 Pro PA protocol) ----------------------
 // Based on justik13/razer-blackshark-v2-hyperspeed-webhid (MIT).
@@ -104,12 +106,12 @@ BYTE NextHsSeq() {
     return static_cast<BYTE>(0x60 | ((seq++) & 0x1F));
 }
 
-std::vector<BYTE> HsQueryFrame(BYTE cmd, BYTE seq) {
+std::vector<BYTE> HsQueryFrame(BYTE cmd, BYTE seq, BYTE domain = 0x80) {
     std::vector<BYTE> b(64, 0);
     b[0] = 0x02; // report ID, excluded from WebHID payload, included in Win32 Write
     b[2] = seq;
     b[6] = 0x04; // GET request length
-    b[9] = 0x80; // route from RF dongle to headset
+    b[9] = domain; // 80: route from RF dongle to headset, 00: the headset itself on its cable
     b[10] = cmd;
     BYTE checksum = 0;
     for (int i = 0; i < 62; ++i) checksum ^= b[i];
@@ -190,6 +192,62 @@ void PollBlackSharkV2HyperSpeed(PollContext& ctx) {
         s.charging = charging > 0;
         ctx.Add(s, 0x1532, pid);
         return;
+    }
+}
+
+// Kraken V4 (receiver 056C), Kraken V4 Pro (hub 0568), Kraken Kitty V3 Pro (receiver 0588) and the BlackShark V2
+// HyperSpeed on its cable (056E): the BlackShark V2 HyperSpeed's two GETs on FF14:0001, or FF00:0001 on the V4 Pro hub.
+// Device list and frame rules from HaloBattery (GPL-3.0, KrakenV4Provider / BlackSharkMtkProvider, after OpenRazer PR
+// #2794 and issue 2298): their checksum may or may not cover the report id. Untested here and there.
+int KrakenQuery(HidDev& d, BYTE cmd, BYTE domain) {
+    const BYTE seq = NextHsSeq();
+    d.Flush();
+    if (!d.Write(HsQueryFrame(cmd, seq, domain))) return -1;
+    const ULONGLONG end = GetTickCount64() + 650;
+    std::vector<BYTE> r;
+    while (GetTickCount64() < end) {
+        if (d.Read(r, static_cast<int>(end - GetTickCount64())) < 0) break;
+        if (r.size() < 64 || r[0] != 0x02 || (r[2] & 0x1F) != (seq & 0x1F) || r[8] != 0x80 ||
+            (r[9] != domain && r[9] != 0x80) || r[10] != cmd || r[11] != 0x01 || r[12] < 1 || r[12] > 48)
+            continue;
+        BYTE checksum = 0;
+        for (int i = 1; i < 62; ++i) checksum ^= r[i];
+        if (r[62] != checksum && r[62] != (BYTE)(checksum ^ 0x02)) continue;
+        return r[13];
+    }
+    return -1;
+}
+
+void PollKraken(PollContext& ctx) {
+    struct Kraken { USHORT pid, page; const wchar_t* name; bool cable; };
+    for (const Kraken& k : { Kraken{ 0x056C, 0xFF14, L"Razer Kraken V4", false },
+                             Kraken{ 0x0568, 0xFF00, L"Razer Kraken V4 Pro", false },
+                             Kraken{ 0x0588, 0xFF14, L"Razer Kraken Kitty V3 Pro", false },
+                             Kraken{ 0x056E, 0xFF14, L"Razer BlackShark V2 HyperSpeed", true } }) {
+        if (ctx.IsClaimed(0x1532, k.pid)) continue;
+        auto colls = ctx.Find(0x1532, k.pid, [&k](const HidColl& c) {
+            return c.page() == k.page && c.usage() == 0x0001 && c.outLen() == 64 && c.inLen() == 64;
+        });
+        if (colls.empty()) continue;
+        Cached& cache = g_cache[k.pid];
+        if (cache.valid && GetTickCount64() - cache.at < kMinIntervalMs) {
+            ctx.Add(cache.status, 0x1532, k.pid);
+            continue;
+        }
+        HidDev d;
+        if (!d.Open(*colls[0])) continue;
+        const BYTE domain = k.cable ? 0x00 : 0x80;
+        const int level = KrakenQuery(d, 0x21, domain);
+        if (level < 1 || level > 100) continue;
+        DeviceStatus s;
+        s.key = (k.cable ? L"blackshark:" : L"kraken:") + Hex4(k.pid);
+        s.name = k.name;
+        s.kind = DeviceKind::Headset;
+        s.via = k.cable ? L"USB cable" : L"2.4 GHz receiver";
+        s.percent = level;
+        s.charging = KrakenQuery(d, 0x2A, domain) == 1;
+        cache = { GetTickCount64(), s, true };
+        ctx.Add(s, 0x1532, k.pid);
     }
 }
 
@@ -559,7 +617,8 @@ bool V3xGet(HidDev& d, BYTE cmd, BYTE& value) {
 }
 
 void PollBlackSharkV3X(PollContext& ctx) {
-    for (USHORT pid : { (USHORT)0x057D, (USHORT)0x057C }) {
+    // 0A5B (Xbox) and 1021 (PlayStation) receivers: the same feature collection, from device requests. Untested.
+    for (USHORT pid : { (USHORT)0x057D, (USHORT)0x057C, (USHORT)0x0A5B, (USHORT)0x1021 }) {
         if (ctx.IsClaimed(0x1532, pid)) continue;
         auto colls = ctx.Find(0x1532, pid, [](const HidColl& c) { return c.iface == 0 && c.featLen() >= 64; });
         if (colls.empty()) continue;
@@ -575,9 +634,10 @@ void PollBlackSharkV3X(PollContext& ctx) {
         V3xGet(d, 0x84, charging);
         DeviceStatus s;
         s.key = L"blackshark:" + Hex4(pid);
-        s.name = L"Razer BlackShark V3 X";
+        s.name = pid == 0x0A5B ? L"Razer BlackShark V3 X for Xbox"
+               : pid == 0x1021 ? L"Razer BlackShark V3 X for PlayStation" : L"Razer BlackShark V3 X";
         s.kind = DeviceKind::Headset;
-        s.via = pid == 0x057D ? L"2.4 GHz receiver" : L"USB cable";
+        s.via = pid == 0x057C ? L"USB cable" : L"2.4 GHz receiver";
         s.percent = level;
         s.charging = charging == 1;
         cache = { GetTickCount64(), s, true };
@@ -589,6 +649,7 @@ void PollBlackSharkV3X(PollContext& ctx) {
 
 void PollRazerHeadsets(PollContext& ctx) {
     PollBlackSharkV2HyperSpeed(ctx);
+    PollKraken(ctx);
     PollBarracudaXChroma(ctx);
     PollBarracudaX(ctx);
     PollRazerAvneraHeadset(ctx, 0x0528, L"Razer BlackShark V2 Pro (2020)", L"blackshark:0528");
@@ -603,7 +664,9 @@ void PollRazerHeadsets(PollContext& ctx) {
     PollBlackSharkV2Pro2023(ctx);
     PollBlackSharkV3X(ctx);
     for (USHORT pid : { (USHORT)0x0576, (USHORT)0x0577, (USHORT)0x0579, (USHORT)0x057A, (USHORT)0x0A4E,
-                        (USHORT)0x0A55, (USHORT)0x101B }) {
+                        (USHORT)0x0A55, (USHORT)0x101B,
+                        // Console editions from device requests: the same FF14:0001 on interface 5. Untested.
+                        (USHORT)0x0A51, (USHORT)0x0A58, (USHORT)0x101C, (USHORT)0x101E }) {
         if (ctx.IsClaimed(0x1532, pid)) continue;
         auto colls = ctx.Find(0x1532, pid, [](const HidColl& c) { return c.iface == 5 && c.outLen() >= 64 && c.inLen() >= 15; });
         if (colls.empty()) continue;

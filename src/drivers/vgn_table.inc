@@ -108,6 +108,11 @@
     { 0x391D, 0x2A03, Family::ByKeyboard, Channel::Output, 0xFF60, 97 , 9  , true  },  // VGN V98Pro V4 8K 2.4G Dongle
     { 0x391D, 0x2A04, Family::ByKeyboard, Channel::Output, 0xFF60, 97 , 9  , true  },  // VGN V98Pro V4 1K 2.4G Dongle
     { 0x391D, 0x2A05, Family::Rongyuan,  Channel::Feature, 0xFFFF, 2  , 0  , true  },  // VGN Neon75 Air 2.4G
+    // 2A06 / 2A0A (V87Pro V2 and another V98Pro V4 dongle) and 258A:02D7 (LB Hi87 Pro) are not in the client: device
+    // requests with the 2A03 dongle's collections. Untested.
+    { 0x391D, 0x2A06, Family::ByKeyboard, Channel::Output, 0xFF60, 97 , 9  , true  },  // VGN V87Pro V2 2.4G Dongle
+    { 0x391D, 0x2A0A, Family::ByKeyboard, Channel::Output, 0xFF60, 97 , 9  , true  },  // VGN V98Pro V4 8K 2.4G Dongle
+    { 0x258A, 0x02D7, Family::ByKeyboard, Channel::Output, 0xFF60, 97 , 9  , true  },  // LB Hi87 Pro
     { 0x391D, 0x2A07, Family::Rongyuan,  Channel::Feature, 0xFFFF, 2  , 0  , true  },  // VGN Neon75 Turbo2.4G
     { 0x9981, 0x6002, Family::King,      Channel::Output, 0xFF10, 16 , 32 , false },  // VGN Dragonfly King
     { 0x9981, 0x7002, Family::King,      Channel::Output, 0xFF10, 16 , 32 , true  },  // VGN Dragonfly King

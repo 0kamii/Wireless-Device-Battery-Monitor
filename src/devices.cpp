@@ -191,6 +191,7 @@ DevicePollSnapshot PollDevicesSnapshot() {
     PollSoundcore(ctx);   // before the Bluetooth fallback: works even with Hands-Free AG disabled
     PollMoondrop(ctx);
     PollDarkrim(ctx);
+    PollZhuAudio(ctx);
     PollAlienware(ctx);
     PollMaono(ctx);  // MAONO PD200W receiver (352F:040E), experimental battery query
     PollPressPlayIcarus(ctx);

@@ -22,6 +22,7 @@
 // The MCHOSE Mix 87-III (3837:300D, Discord request, hardware untested) lists the same id-less
 // 64-byte 0001:0000 collection on interface 1, so it is asked with the same read-only GLW frame;
 // a keyboard that never answers it stays hidden.
+// The G87 V2, K99 V3 and G75 V2 (8K) on their USB cables (2015 / 2020 / 2021, device requests) show it too. Untested.
 #include "drivers.h"
 
 #include <cwchar>
@@ -33,10 +34,14 @@ constexpr USHORT kVid = 0x3837;
 struct Target {
     USHORT pid;
     const wchar_t* fallbackName;
+    bool cable = false;
 };
 const Target kTargets[] = {
     { 0x3033, L"MCHOSE keyboard" },
     { 0x300D, L"MCHOSE Mix 87-III" },  // hardware untested
+    { 0x2015, L"MCHOSE G87 V2", true },
+    { 0x2020, L"MCHOSE K99 V3", true },
+    { 0x2021, L"MCHOSE G75 V2", true },
 };
 constexpr BYTE kFlag = 0x55;          // request flag; replies use 0xAA
 constexpr BYTE kCmdFuncConfig = 0x05;
@@ -126,7 +131,7 @@ void PollTarget(PollContext& ctx, const Target& t, State& st) {
     s.key = L"mchose:3837:" + Hex4(t.pid);
     s.name = DisplayName(*cs.front(), t.fallbackName);
     s.kind = DeviceKind::Keyboard;
-    s.via = L"2.4 GHz receiver";
+    s.via = t.cable ? L"USB cable" : L"2.4 GHz receiver";
     s.graceSec = 1800;
     if (percent >= 0) {
         s.percent = Clamp100(percent);

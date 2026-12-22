@@ -98,12 +98,14 @@ bool ReadUntil(HidDev& d, std::vector<BYTE>& r, int timeoutMs, Match match) {
 }
 
 void PollMotospeed(PollContext& ctx) {
-    for (USHORT pid : { (USHORT)0xFFE0, (USHORT)0xFFE1, (USHORT)0xFFE5, (USHORT)0xFFF2, (USHORT)0xFFF1 }) {
+    for (USHORT pid : { (USHORT)0xFFE0, (USHORT)0xFFE1, (USHORT)0xFFE5, (USHORT)0xFFE6, (USHORT)0xFFE7, (USHORT)0xFFF2, (USHORT)0xFFF1 }) {
         if (ctx.IsClaimed(0x0BDA, pid)) continue;
         for (const HidColl* c : ctx.Find(0x0BDA, pid, [](const HidColl& c) { return c.iface == 4 && c.outLen() >= 21; })) {
             DeviceStatus s;
             s.key = L"motospeed:" + Hex4(pid);
-            s.name = L"Motospeed X6";
+            // FFE6 / FFE7: other mice on the same Realtek receiver (device requests, untested).
+            const bool other = pid == 0xFFE6 || pid == 0xFFE7;
+            s.name = pid == 0xFFE6 ? L"L7 Mix 8K" : pid == 0xFFE7 ? L"AGM535R" : L"Motospeed X6";
             s.kind = DeviceKind::Mouse;
             if (pid == 0xFFF1) {  // plugged in: charging, no battery reading over the cable
                 s.via = L"USB cable";
@@ -118,6 +120,7 @@ void PollMotospeed(PollContext& ctx) {
             std::vector<BYTE> r;
             if (!ReadUntil(d, r, 1500, [](const std::vector<BYTE>& r) { return r.size() > 20 && r[0] == 0xB4; })) continue;
             int raw = r[20];
+            if (other && ((raw & 0x7F) < 1 || (raw & 0x7F) > 100)) continue;
             s.via = L"2.4 GHz receiver";
             s.charging = raw >= 128;
             s.percent = Clamp100(s.charging ? raw - 128 : raw);

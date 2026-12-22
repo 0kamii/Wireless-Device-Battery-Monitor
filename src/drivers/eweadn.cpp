@@ -22,11 +22,14 @@
 // and getBattery() sends 4F 81 with sequence number 2 in byte 4 (EWEADN sends 0), waits 200 ms, then
 // accepts the reply only when byte 5 is 1. RK's getOnline() is empty, so no link check is sent.
 // The reply echoes the sequence number in byte 4.
+// Device requests on other vendor ids (Valkyrie 374A, MCHOSE 41E4, Zircon 331A) and more 372E ones show the same two
+// collections (FF00:0001 with a 64-byte feature report and FF06:0001 32/64). Which of the two variants they speak
+// is not known, so both are asked in turn, and only a valid reply with a level of 1..100 lists them. Untested.
 // Only these two read commands are sent; nothing is ever written to the mouse's settings.
 #include "drivers.h"
 
 namespace {
-constexpr USHORT kVid = 0x372E;
+constexpr USHORT kVids[] = { 0x372E, 0x374A, 0x41E4, 0x331A };
 constexpr BYTE kReportId = 0x03;
 
 struct Model {
@@ -35,6 +38,8 @@ struct Model {
     const wchar_t* via;
     bool linkCheck;  // ask 47 00 first (receivers that report whether the mouse is linked)
     bool rk;         // RK's variant: sequence number 2, reply byte 5 must be 1, "rk:" key
+    USHORT vid = 0x372E;
+    bool either = false;  // unproven: try both variants, list only after a valid reply
 };
 constexpr Model kModels[] = {
     { 0x1026, L"EWEADN wireless mouse", L"2.4 GHz receiver", true, false },
@@ -52,11 +57,26 @@ constexpr Model kModels[] = {
     { 0x101F, L"MACHENIKE L9 X1", L"2.4 GHz receiver", false, true },
     { 0x1020, L"MACHENIKE L9 X1", L"USB cable", false, true },
     { 0x104F, L"MACHENIKE L9 X1", L"USB cable", false, true },
+    // Device requests, untested.
+    { 0x103F, L"RK MG5", L"USB", false, true, 0x372E, true },
+    { 0x106E, L"EWEADN S7 Ultra", L"USB", false, false, 0x372E, true },
+    { 0x10C5, L"PIAO 88 Pro", L"USB", false, false, 0x372E, true },
+    { 0x101C, L"ML9 MINI 8K", L"USB", false, true, 0x372E, true },
+    { 0xA302, L"Valkyrie M1 Pro", L"USB", false, false, 0x374A, true },
+    { 0xA305, L"Valkyrie M2", L"USB", false, false, 0x374A, true },
+    { 0xA307, L"Valkyrie M2 Pro", L"USB", false, false, 0x374A, true },
+    { 0xA308, L"Valkyrie M2 Pro", L"USB", false, false, 0x374A, true },
+    { 0xA312, L"Valkyrie M3", L"USB", false, false, 0x374A, true },
+    { 0xA313, L"Valkyrie M3", L"USB", false, false, 0x374A, true },
+    { 0xA315, L"Valkyrie M3 Pro", L"USB", false, false, 0x374A, true },
+    { 0xA316, L"Valkyrie M3 Pro", L"USB", false, false, 0x374A, true },
+    { 0x1001, L"MCHOSE G7 Max", L"USB", false, false, 0x41E4, true },
+    { 0x503F, L"Zircon 880 Pro", L"USB", false, false, 0x331A, true },
 };
 
-const Model* FindModel(USHORT pid) {
+const Model* FindModel(USHORT vid, USHORT pid) {
     for (const Model& m : kModels)
-        if (m.pid == pid) return &m;
+        if (m.vid == vid && m.pid == pid) return &m;
     return nullptr;  // other 372E products (AULA, VGN, keyboards) are not this protocol
 }
 
@@ -85,11 +105,18 @@ bool Query(HidDev& d, const Model& m, BYTE cmd, BYTE sub, std::vector<BYTE>& dat
     }
     return false;
 }
-}  // namespace
 
-void PollEweadn(PollContext& ctx) {
-    for (auto [vid, pid] : ctx.Products(kVid)) {
-        const Model* m = FindModel(pid);
+// An unproven id: the table's variant first, then the other one.
+bool QueryEither(HidDev& d, const Model& m, std::vector<BYTE>& data) {
+    Model variant = m;
+    for (int i = 0; i < 2; ++i, variant.rk = !variant.rk)
+        if (Query(d, variant, 0x4F, 0x81, data) && (data[0] & 0x7F) >= 1 && (data[0] & 0x7F) <= 100) return true;
+    return false;
+}
+
+void PollVendor(PollContext& ctx, USHORT vendor) {
+    for (auto [vid, pid] : ctx.Products(vendor)) {
+        const Model* m = FindModel(vid, pid);
         if (!m) continue;
         for (const HidColl* c : ctx.Find(vid, pid, [](const HidColl& c) {
                  return c.page() == 0xFF00 && c.usage() == 1 && c.featLen() == 64;
@@ -97,7 +124,8 @@ void PollEweadn(PollContext& ctx) {
             HidDev d;
             if (!d.OpenFeatureOnly(*c)) continue;
             DeviceStatus s;
-            s.key = m->rk ? ctx.StableKey((pid == 0x1019 || pid == 0x102A ? L"rk:" : L"machenike:") + Hex4(pid))
+            s.key = m->either ? ctx.StableKey(L"beiying:" + Hex4(vid) + L":" + Hex4(pid))
+                  : m->rk ? ctx.StableKey((pid == 0x1019 || pid == 0x102A ? L"rk:" : L"machenike:") + Hex4(pid))
                           : L"eweadn:" + c->path;  // EWEADN keeps its saved keys
             s.name = m->name;
             s.kind = DeviceKind::Mouse;
@@ -112,7 +140,7 @@ void PollEweadn(PollContext& ctx) {
                     break;
                 }
             }
-            if (!Query(d, *m, 0x4F, 0x81, data)) continue;
+            if (m->either ? !QueryEither(d, *m, data) : !Query(d, *m, 0x4F, 0x81, data)) continue;
             const int level = data[0] & 0x7F;
             if (level > 100) continue;
             s.percent = level;
@@ -121,4 +149,9 @@ void PollEweadn(PollContext& ctx) {
             break;
         }
     }
+}
+}  // namespace
+
+void PollEweadn(PollContext& ctx) {
+    for (USHORT vid : kVids) PollVendor(ctx, vid);
 }

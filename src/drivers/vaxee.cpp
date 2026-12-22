@@ -14,7 +14,7 @@ constexpr USHORT kCable = 0x1011;
 
 bool IsCable(USHORT pid) { return pid == kCable || pid == 0x1013 || pid == 0x1014 || pid == 0x1015; }
 bool Supported(USHORT pid) {
-    return pid == kReceiver || pid == kReceiver4K || pid == kReceiver8K || IsCable(pid);
+    return pid == kReceiver || pid == 0x1007 /* XE-S, untested */ || pid == kReceiver4K || pid == kReceiver8K || IsCable(pid);
 }
 
 bool Query(HidDev& d, BYTE command, BYTE& value) {

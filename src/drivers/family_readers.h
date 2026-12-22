@@ -73,6 +73,9 @@ bool DriverCoreRead(HidDev& device, int& percent, bool& charging);
 // AKG, Audeze, Turtle Beach and Skullcandy dongles answer it too). The level, or -1 without an answer.
 int RaceReadLevel(const HidColl& collection);
 
+// NearLink mice on FFA0:0002, output report A0 command 02 (ml903_nearlink.cpp). The level, 1..100.
+bool NearLinkQueryBattery(const HidColl& collection, int& percent);
+
 // BLK headset dongles, FF90:0001 report 55 command 65 (mchose_v9pro.cpp; AULA A7Pro speaks it too).
 struct BlkReading {
     bool answered = false;  // the dongle sent a battery frame

@@ -51,9 +51,10 @@ bool Cloud3(const HidColl& c, DeviceStatus& s) {
     };
     std::vector<BYTE> r;
     if (!q(0x82, r)) return false;
+    // 0AC1 Cloud Flight 2: the same 62-byte FF13:0001 collection (device requests, untested).
     bool core = c.pid == 0x069F || c.pid == 0x0995 || c.pid == 0x0795;
     // 0795 is the second id the Cloud II Core Wireless shows (e.g. while charging): one entry for both.
-    s = Base(c.pid == 0x0795 ? 0x0995 : c.pid, core ? L"HyperX Cloud II Core Wireless" : L"HyperX Cloud III Wireless");
+    s = Base(c.pid == 0x0795 ? 0x0995 : c.pid, core ? L"HyperX Cloud II Core Wireless" : c.pid == 0x0AC1 ? L"HyperX Cloud Flight 2 Wireless" : L"HyperX Cloud III Wireless");
     s.connected = r[2] != 0;
     if (s.connected) {
         if (q(0x8A, r)) s.charging = r[2] == 1;
@@ -224,6 +225,7 @@ bool HasteWireless(const HidColl& c, DeviceStatus& s) {
     s = Base(wired ? kHaste2Dongle : c.pid, c.pid == 0x0AB5 ? L"HyperX Pulsefire Haste 2 Core Wireless"
                  : c.pid == 0x0DA0 ? L"HyperX Pulsefire Haste 2 Mini"
                  : c.pid == 0x06BF ? L"HyperX Pulsefire Saga Pro"
+                 : c.pid == 0x0CBD ? L"HyperX Pulsefire Haste 2 Pro"
                  : L"HyperX Pulsefire Haste 2 Wireless");
     s.kind = DeviceKind::Mouse;
     if (wired) s.via = L"USB cable";
@@ -453,7 +455,7 @@ struct Model {
 };
 
 const Model kModels[] = {
-    { 0x03F0, { 0x0FCC, 0x05B7, 0x0C9D }, [](const HidColl& c) { return c.outLen() == 62 && c.inLen() == 62; }, Cloud3 },
+    { 0x03F0, { 0x0FCC, 0x05B7, 0x0C9D, 0x0AC1 }, [](const HidColl& c) { return c.outLen() == 62 && c.inLen() == 62; }, Cloud3 },
     // Cloud II Core Wireless: same 66 <cmd> protocol as Cloud III Wireless, 64-byte reports (HyperHeadset).
     // 0795: the same headset's second id (as listed by HyperHeadset and HaloBattery).
     { 0x03F0, { 0x069F, 0x0995, 0x0795 }, [](const HidColl& c) { return c.page() >= 0xFF00 && c.outLen() >= 62 && c.inLen() >= 62; }, Cloud3 },
@@ -481,6 +483,8 @@ const Model kModels[] = {
     // Pulsefire Saga Pro (06BF): the same NGENUITY "universal" 50 02 read (ngenuity-linux-cli's device table;
     // tested on hardware by a user).
     { 0x03F0, { 0x0AB5, kHaste2Cable, kHaste2Dongle, 0x0DA0, 0x06BF }, [](const HidColl& c) { return c.page() >= 0xFF00 && c.outLen() >= 2 && c.inLen() >= 8; }, HasteWireless },
+    // Pulsefire Haste 2 Pro: the Haste 2 dongle's FF00:0001 collection (device requests, untested).
+    { 0x03F0, { 0x0CBD }, [](const HidColl& c) { return c.page() == 0xFF00 && c.usage() == 0x0001 && c.inLen() == 64 && c.outLen() == 64; }, HasteWireless },
     // Pulsefire Dart dongle (Kingston): vendor collection FF00:0001 on MI_02, 65-byte reports on Windows.
     { 0x0951, { 0x16E1 }, [](const HidColl& c) {
         return c.page() == 0xFF00 && c.outLen() >= 2 && c.inLen() >= 6;
