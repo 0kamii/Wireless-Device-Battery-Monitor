@@ -576,3 +576,7 @@ Start → End Level =
 Outcome = 
 {hr}%/hr (~{day}%/day) = 
 ~{day}%/day = 
+There's a present for you = 
+From BatteryHub. Click to open it. = 
+Merry Krismas from Battery Hub and Kris = 
+Krismas greeting = 

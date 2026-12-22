@@ -30,6 +30,7 @@
 #include "alert_rules.h"
 #include "voltage_charge.h"
 #include "devices.h"
+#include "greeting.h"
 #include "drivers/drivers.h"
 #include "battery_history.h"
 #include "battery_state.h"
@@ -227,6 +228,7 @@ int g_heightOffset = 0;      // "Height on the taskbar": DPI-independent pixels,
 // "Height on the taskbar" choices.
 const int HEIGHT_OFFSETS[] = { -15, -10, -5, 0, 5, 10, 15 };
 constexpr UINT ID_HEIGHT_FIRST = 860;   // ID_HEIGHT_FIRST + index in HEIGHT_OFFSETS
+constexpr UINT ID_GREETING = 760;  // "Krismas greeting", on 25 December only
 constexpr UINT ID_AFTER_APPS = 870, ID_RING_CROWDED = 871;
 // The strip's microphone item reports this id when clicked (devices report 1 + their index).
 constexpr WPARAM kMicClickId = 0x10000;
@@ -3271,6 +3273,7 @@ HMENU BuildMenu(MenuIcons& icons, MenuContext& ctx) {
     AppendMenuW(m, MF_STRING, ID_REPORT, T(L"Request support for a device..."));
     AppendMenuW(m, MF_STRING, ID_REPORT_BUG, T(L"Report a bug..."));
     AppendMenuW(m, MF_STRING | (g_autoDetect ? MF_CHECKED : 0), ID_AUTO_DETECT, T(L"Try to read unknown devices (experimental)"));
+    if (greeting::Today()) AppendMenuW(m, MF_STRING, ID_GREETING, T(L"Krismas greeting"));
     AppendMenuW(m, MF_STRING, ID_SUPPORT, T(L"Support the project..."));
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     const auto versionLabel = TF(L"Current version: {version}", { { L"version", appversion::wide } });
@@ -3306,6 +3309,7 @@ void RunMenuCommand(UINT cmd, const MenuContext& ctx) {
     const auto& gone = ctx.gone;
     switch (cmd) {
         case ID_REFRESH: SetEvent(g_refreshEvt); break;
+        case ID_GREETING: greeting::Play(); break;
         case ID_AUTOSTART: SetAutostart(!AutostartEnabled()); break;
         case ID_HIDE_LAST_KNOWN: SetHideLastKnown(!g_hideLastKnown); break;
         case ID_KEEP_MOUSE_LAST_KNOWN: SetKeepMouseLastKnown(!g_keepMouseLastKnown); break;
@@ -4121,6 +4125,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 RefreshReadingAge();
                 Reconcile();
                 updates::Tick(h);
+                greeting::Tick();
             }
             if (wp == TIMER_ALERT_ICON) {
                 KillTimer(h, TIMER_ALERT_ICON);
@@ -4149,6 +4154,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             if (g_alertIconAdded) { TrayDelete(ALERT_ICON_ID); g_alertIconAdded = false; }
             widget::Destroy();
             dashboard::Close();
+            greeting::Close();
             now_playing::Disable();
             volume_popup::Close();
             app_volume::Shutdown();
