@@ -249,5 +249,20 @@ int main() {
     ctx = Poll({}, keyboard);
     assert(ctx.out.empty() && opens == before);
 
-    puts("MCHOSE modern mouse and K87 V3 keyboard driver tests passed");
+    // G98 V3: same receiver and layout, paired model 0x2025 instead of 0x2023 (issue #4656;
+    // 68% here is the level the owner confirmed against the vendor driver).
+    unplug();
+    keyboard.caps.Usage = 1;  // restored after the wrong-usage check above
+    auto g98Reply = keyboardReply;
+    g98Reply[10] = 0x25;
+    g98Reply[19] = 0;   // not charging
+    g98Reply[20] = 68;
+    g98Reply[28] = 0;
+    for (int i = 2; i <= 27; i++) g98Reply[28] ^= g98Reply[i];
+    ctx = Poll({ g98Reply }, keyboard);
+    assert(ctx.out.size() == 1 && ctx.out[0].percent == 68 && !ctx.out[0].charging);
+    assert(ctx.out[0].kind == DeviceKind::Keyboard && ctx.out[0].key == L"mchose:3837:1015");
+    unplug();
+
+    puts("MCHOSE modern mouse and K87 V3 / G98 V3 keyboard driver tests passed");
 }
