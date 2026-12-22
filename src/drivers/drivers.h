@@ -92,7 +92,7 @@ void PollAtkMercury(PollContext& ctx); // ATK Mercury I / M1 headset (373B:107C 
 void PollKeychron(PollContext& ctx);  // Keychron mice (incl. Ultra-Link 8K receiver), Nape Pro trackball (Link-KM receiver), keyboards with battery firmware
 void PollIChipKeyboard(PollContext& ctx);  // I-CHIP 056D:C077 keyboard receiver, battery query on FF00:0001
 void PollCherry(PollContext& ctx);    // CHERRY MX 3.0S and MX-LP 2.1 keyboards, plus the XTRFY 1K mouse receiver
-void PollNuphy(PollContext& ctx);     // NuPhy WH80 over USB cable (19F5:A011)
+void PollNuphy(PollContext& ctx);     // NuPhy WH80 over USB cable (19F5:A011) or 2.4 GHz dongle (19F5:8F01)
 void PollWobkey(PollContext& ctx);    // Wobkey Rainy75 V2 keyboard (36B0:3071 receiver / 36B0:3075 cable)
 void PollNuphyHalo96(PollContext& ctx); // Halo96 V2 with custom telemetry over the stock 2.4 GHz receiver
 void PollCrociris(PollContext& ctx);  // CROCIRIS X7 series mice on the 36F9:AA20 "X7 Receiver 8K"
