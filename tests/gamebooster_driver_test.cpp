@@ -6,7 +6,7 @@
 #include <deque>
 
 namespace {
-int failures = 0, opens = 0, sets = 0, gets = 0;
+int failures = 0, opens = 0, sets = 0, reads = 0;
 bool openOk = true, setOk = true;
 std::vector<std::vector<BYTE>> requests;
 // Each reply is a function of the last request's sequence byte, so stale or mismatched replies can be
@@ -46,7 +46,7 @@ std::vector<BYTE> Status(BYTE link, BYTE level, BYTE len = 3) {
 PollContext Run(std::deque<std::vector<BYTE>> data, std::vector<HidColl> colls = { Collection() }) {
     replies = std::move(data);
     requests.clear();
-    opens = sets = gets = 0;
+    opens = sets = reads = 0;
     PollContext ctx;
     ctx.colls = std::move(colls);
     PollGamebooster(ctx);
@@ -73,7 +73,7 @@ bool HidDev::SetFeature(const std::vector<BYTE>& data) {
 }
 bool HidDev::GetFeature(BYTE id, std::vector<BYTE>& out) {
     CHECK(id == 0x06);
-    ++gets;
+    ++reads;
     if (replies.empty()) return false;
     out = replies.front();
     replies.pop_front();
@@ -96,7 +96,7 @@ int main() {
     CHECK(ctx.out[0].percent == 100 && !ctx.out[0].charging && ctx.out[0].connected);
     CHECK(ctx.out[0].name == L"GAMEBOOSTER GB-WM18W" && ctx.out[0].kind == DeviceKind::Mouse);
     CHECK(ctx.out[0].via == L"2.4 GHz receiver" && ctx.out[0].key == L"gamebooster:36A4:4001");
-    CHECK(sets == 1 && gets == 1);
+    CHECK(sets == 1 && reads == 1);
 
     // Charging flag in bit 7; levels above 100 are clamped like the vendor app does.
     ctx = Run({ Status(1, 0x80 | 42) });
@@ -141,7 +141,7 @@ int main() {
     CHECK(ctx.out.empty() && ctx.claimed.empty() && sets == 5);
     setOk = false;
     ctx = Run({ Status(1, 50) });
-    CHECK(ctx.out.empty() && sets == 1 && gets == 0);
+    CHECK(ctx.out.empty() && sets == 1 && reads == 0);
     setOk = true;
     openOk = false;
     ctx = Run({ Status(1, 50) });
