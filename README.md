@@ -478,11 +478,12 @@ You need [MinGW-w64](https://www.mingw-w64.org/), e.g. from [MSYS2](https://www.
 
 ```
 make                                      # development build, version 0.0.0
-build.bat                                 # plain cmd with g++ and windres on PATH
-make VERSION=1.2.3 CHANNEL=test            # versioned build, official updates disabled
-build.bat 1.2.3 test                       # equivalent versioned cmd build
+build.bat                                 # uses make if make and sh are on PATH (otherwise plain cmd with g++ and windres)
+build.bat --no-make                       # same, but always plain g++ (slower)
+make VERSION=1.2.3 CHANNEL=test           # versioned build, official updates disabled
+build.bat 1.2.3 test                      # equivalent versioned cmd build
 build-msvc.bat                            # Visual C++ (2019 or newer) instead of MinGW-w64
-make test VERSION=1.2.3 CHANNEL=test       # device and updater regression tests
+make test VERSION=1.2.3 CHANNEL=test      # device and updater regression tests
 ```
 
 To build the installer and portable zip, install [Inno Setup](https://jrsoftware.org/isinfo.php),
