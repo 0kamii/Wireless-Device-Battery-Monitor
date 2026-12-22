@@ -8,6 +8,7 @@ namespace {
 std::vector<BYTE> reply;
 int opens = 0, writes = 0, reads = 0;
 bool openOk = true, writeOk = true;
+BYTE reportId = 0x06;
 
 PollContext Context(USHORT pid = 0x225D) {
     opens = writes = reads = 0;
@@ -40,7 +41,7 @@ bool HidDev::Open(const HidColl& c) {
 void HidDev::Close() {}
 void HidDev::Flush() {}
 bool HidDev::Write(const std::vector<BYTE>& request, int timeoutMs) {
-    assert((request == std::vector<BYTE>{ 0x06, 0xB0 }));
+    assert((request == std::vector<BYTE>{ reportId, 0xB0 }));
     assert(timeoutMs > 0 && timeoutMs <= 500);
     ++writes;
     // The 225D base station rejects this report ID on its FF00 collection.
@@ -130,5 +131,32 @@ int main() {
         PollSteelSeries(ctx);
         assert(ctx.out.empty() && ctx.claimed.empty() && opens == 0 && writes == 0);
     }
-    puts("SteelSeries driver tests passed (Nova Pro PIDs, collections, battery, charging, offline, failures, filtering)");
+    // Nova 5 / 5X on interface 3: [1] == 02 offline, [3] percent, [4] == 01 charging.
+    reportId = 0x00;
+    auto nova5 = [](USHORT pid, BYTE link, BYTE level, BYTE charge) {
+        auto c = Context(pid);
+        c.colls[0].iface = 3;
+        // The layout users reported for 2264: FF00:0001 and FFC0:0001, only the latter takes the request.
+        c.colls.insert(c.colls.begin(), c.colls[0]);
+        c.colls[0].iface = 5;
+        c.colls[0].caps.UsagePage = 0xFF00;
+        reply.assign(64, 0);
+        reply[0] = 0xB0;
+        reply[1] = link;
+        reply[3] = level;
+        reply[4] = charge;
+        PollSteelSeries(c);
+        assert(opens == 1 && writes == 1 && c.out.size() == 1 && c.IsClaimed(0x1038, pid));
+        return c.out[0];
+    };
+    for (USHORT pid : { 0x2232, 0x2253, 0x2255, 0x2264 }) {
+        auto on = nova5(pid, 0x03, 73, 0);
+        assert(on.name == (pid == 0x2232 ? L"SteelSeries Arctis Nova 5" : L"SteelSeries Arctis Nova 5X"));
+        assert(on.kind == DeviceKind::Headset && on.connected && on.percent == 73 && !on.charging);
+        assert(nova5(pid, 0x03, 40, 1).charging);
+        auto off = nova5(pid, 0x02, 73, 0);
+        assert(!off.connected && off.percent == -1);
+    }
+    assert(nova5(0x2269, 0x03, 50, 0).name == L"SteelSeries Arctis Nova 3P Wireless");
+    puts("SteelSeries driver tests passed (Nova 5 / 5X, Nova Pro PIDs, collections, battery, charging, offline, failures, filtering)");
 }

@@ -96,8 +96,12 @@ bool NovaFamily(HidDev& d, USHORT pid, DeviceStatus& s) {
         s.connected = r[1] != 0x01;
         s.percent = MapTo100(r[2], 0, 4);
         s.charging = r[3] == 0x01;
-    } else if (In(pid, { 0x2269, 0x226D, 0x2232, 0x2253, 0x2264 })) {  // Nova 3P Wireless, Nova 5
-        s = Headset(pid, In(pid, { 0x2232, 0x2253, 0x2264 }) ? L"SteelSeries Arctis Nova 5" : L"SteelSeries Arctis Nova 3P Wireless");
+    } else if (In(pid, { 0x2269, 0x226D, 0x2232, 0x2253, 0x2255, 0x2264 })) {  // Nova 3P Wireless, Nova 5 / 5X
+        // 2255 and 2264: later Nova 5X revisions, same reply per github.com/elegos/Linux-Arctis-Manager and
+        // github.com/loteran/Arctis-Sound-Manager. 2264 is the id users reported (#2678); reading untested.
+        s = Headset(pid, pid == 0x2232 ? L"SteelSeries Arctis Nova 5"
+                       : In(pid, { 0x2253, 0x2255, 0x2264 }) ? L"SteelSeries Arctis Nova 5X"
+                                                             : L"SteelSeries Arctis Nova 3P Wireless");
         s.connected = r[1] != 0x02;
         s.percent = Clamp100(r[3]);
         s.charging = r[4] == 0x01;
@@ -278,7 +282,7 @@ const Model kModels[] = {
     { { 0x12E0, 0x12E5, 0x225D }, Iface4, NovaProWireless },
     { { 0x220E, 0x2212, 0x2216, 0x2236, 0x2269, 0x226D, 0x2232, 0x2253, 0x230A, 0x2317, 0x2202, 0x22A1, 0x227E, 0x2206, 0x2258, 0x229E,
         0x22AD, 0x223A, 0x22A9, 0x227A, 0x22A4, 0x22A5, 0x220A, 0x22A7,
-        0x2264, 0x22AB },  // Nova 5X, Nova 7 WOW Edition (device requests, hardware untested)
+        0x2264, 0x2255, 0x22AB },  // Nova 5X, Nova 7 WOW Edition (device requests, hardware untested)
       PageFFC0, NovaFamily },
     { AeroxPids(), Iface3, Aerox },
     { { 0x1830, 0x1872 }, Iface3, Rival },
