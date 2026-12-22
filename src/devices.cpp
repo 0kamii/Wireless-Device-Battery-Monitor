@@ -92,6 +92,7 @@ std::vector<DeviceStatus> PollAllDevices() {
     PollRawm(ctx);
     PollBloody(ctx);
     PollAkko(ctx);
+    PollAkkoKeyboard(ctx);
     PollRongyuan(ctx);
     PollVgnTurbo(ctx);   // VGN Dragonfly Turbo (391D kc2), before the VGN client
     PollVgnClient(ctx);  // VGN: after the drivers that already claim VGN ids (320F ATK keyboards, 3554 Kysona/AULA, 3151 Rongyuan)

@@ -284,6 +284,8 @@ test: test-update-core test-update-win test-update-signature
 	./build/bloody_protocol_test.exe
 	$(CXX) $(CXXFLAGS) tests/bloody_driver_test.cpp src/drivers/bloody.cpp -o build/bloody_driver_test.exe
 	./build/bloody_driver_test.exe
+	$(CXX) $(CXXFLAGS) tests/akko_keyboard_driver_test.cpp src/drivers/akko_keyboard.cpp -o build/akko_keyboard_driver_test.exe
+	./build/akko_keyboard_driver_test.exe
 
 test-update-core:
 	@mkdir -p build

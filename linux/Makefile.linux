@@ -22,6 +22,7 @@ DRIVERS := \
     src/drivers/ajazz_ak992.cpp \
     src/drivers/akg.cpp \
     src/drivers/akko.cpp \
+    src/drivers/akko_keyboard.cpp \
     src/drivers/alienware.cpp \
     src/drivers/arbiter.cpp \
     src/drivers/areson.cpp \
@@ -177,6 +178,7 @@ endif
 	$(CXX) $(CXXFLAGS) tests/xbox_bluetooth_identity_test.cpp -o build/linux/xbox_bluetooth_identity_test && ./build/linux/xbox_bluetooth_identity_test
 	$(CXX) $(CXXFLAGS) tests/update_core_test.cpp src/update_core.cpp -o build/linux/update_core_test && ./build/linux/update_core_test
 	$(CXX) $(CXXFLAGS) tests/alienware_driver_test.cpp src/drivers/alienware.cpp -o build/linux/alienware_driver_test && ./build/linux/alienware_driver_test
+	$(CXX) $(CXXFLAGS) tests/akko_keyboard_driver_test.cpp src/drivers/akko_keyboard.cpp -o build/linux/akko_keyboard_driver_test && ./build/linux/akko_keyboard_driver_test
 
 clean:
 	rm -rf build/linux $(TARGET)
