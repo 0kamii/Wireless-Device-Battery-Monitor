@@ -271,7 +271,8 @@ Reading DecodeYongjiaxin(const uint8_t* reply, size_t size, uint8_t reportId) {
     size_t off = SkipReportId(reply, size, reportId);
     if (!reply || size < off + 10) return r;
     const uint8_t* d = reply + off;
-    if (d[0] != 0x55 || d[1] != 0x30) return r;
+    // Dragonfly 3 SE receivers reply with AA 30 to the 55 30 query (#4717, #4997).
+    if ((d[0] != 0x55 && d[0] != 0xAA) || d[1] != 0x30) return r;
     // The client jumps to byte 8 of the frame: [0] is the level, [1] is set on a cable link.
     int level = d[8];
     if (!Plausible(level)) return r;

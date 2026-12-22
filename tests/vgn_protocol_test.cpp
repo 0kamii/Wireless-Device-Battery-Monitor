@@ -118,6 +118,18 @@ int main() {
         Reading r = DecodeYongjiaxin(reply.data() + 1, reply.size() - 1, 0);
         assert(r.answered && r.percent == 88 && !r.wired);
     }
+    // Dragonfly 3 SE (#4717): HidDev strips report ID 0 before decoding.
+    {
+        auto reply = Pad({ 0xAA, 0x30, 0, 0, 0x0A, 0, 0, 0, 0x61, 0 }, 64);
+        Reading r = DecodeYongjiaxin(reply.data(), reply.size(), 0);
+        assert(r.answered && r.percent == 97 && !r.wired);
+
+        reply[1] = 0x31;
+        assert(!DecodeYongjiaxin(reply.data(), reply.size(), 0).answered);
+        reply[1] = 0x30;
+        reply[0] = 0xAB;
+        assert(!DecodeYongjiaxin(reply.data(), reply.size(), 0).answered);
+    }
 
     // ---- Tjx (N87): 30 02 00 len ... -----------------------------------------------------
     {
