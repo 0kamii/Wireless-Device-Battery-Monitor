@@ -21,6 +21,8 @@ struct PollContext
     // Products a driver already looked at this poll (Find returned a collection for them). The
     // auto-detect pass never probes these, even when the driver got no answer and did not claim them.
     mutable std::set<std::pair<USHORT, USHORT>> lookedUp;
+    std::map<std::wstring, BatteryOutcome> transportOutcomes;
+    std::map<std::pair<std::wstring, int>, BatteryOutcome> slotOutcomes;
     bool SeenBefore(const std::wstring &key) const { return seenBefore && seenBefore->count(key) != 0; }
 
     bool IsClaimed(USHORT vid, USHORT pid) const { return claimed.count({vid, pid}) != 0; }
@@ -29,6 +31,7 @@ struct PollContext
     {
         out.push_back(s);
         if (!out.back().vid) out.back().vid = vid;
+        if (!out.back().pid) out.back().pid = pid;
         Claim(vid, pid);
     }
     // A device key that stays the same when the receiver moves to another USB port (HID paths change

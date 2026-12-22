@@ -780,6 +780,26 @@ Rgb Mix(Rgb a, Rgb b, int pctB) {
     return { a.r + (b.r - a.r) * pctB / 100, a.g + (b.g - a.g) * pctB / 100, a.b + (b.b - a.b) * pctB / 100 };
 }
 
+// On saturated taskbar accents the secondary text tint can disappear into the card.
+// Keep it for the large level and icons at 3:1 or better, otherwise use a readable gray.
+Rgb MutedLevelColor(Rgb bg, Rgb secondary) {
+    auto luminance = [](Rgb c) {
+        auto linear = [](int channel) {
+            double v = channel / 255.0;
+            return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b);
+    };
+    const double background = luminance(bg) + 0.05;
+    auto contrast = [&](Rgb c) {
+        double ink = luminance(c) + 0.05;
+        return std::max(ink, background) / std::min(ink, background);
+    };
+    if (contrast(secondary) >= 3.0) return secondary;
+    const Rgb dark{ 44, 44, 44 }, light{ 216, 216, 216 };
+    return contrast(dark) > contrast(light) ? dark : light;
+}
+
 struct Canvas {
     int w, h;
     std::vector<DWORD> px;  // premultiplied BGRA
@@ -2089,7 +2109,7 @@ void ShowCard(HWND strip, int item) {
     struct Line { Mask m; Rgb c; int x, y; };
     std::vector<Line> lines;
     Mask glyph;
-    int W = minW, y = pad, barY = -1, pct = -1, barAlpha = 255, chartY = -1, chartNow = -1, axisY = 0;
+    int W = minW, y = pad, barY = -1, pct = -1, chartY = -1, chartNow = -1, axisY = 0;
     double forecastHours = -1;
     std::vector<std::pair<long long, int>> chart;
     Mask axisLeft, axisNow, axisEnd;
@@ -2125,18 +2145,21 @@ void ShowCard(HWND strip, int item) {
         Mask lv = RenderLine(level, big);
         int lvY = y;
         W = std::max(W, lv.w + 2 * pad);
-        Rgb levelColor = it.low || it.alert ? red : fg;
+        // The card follows the strip's dimming choice for a retained percentage.
+        // Keep the name, explanatory text and recorded chart at their usual contrast.
+        const bool dimReading = it.dim && it.percent >= 0;
+        Rgb levelColor = dimReading ? MutedLevelColor(bg, sub) : it.low || it.alert ? red : fg;
         lines.push_back({ std::move(lv), levelColor, pad, lvY });
         y += lines.back().m.h + Px(4);
         // level bar
         pct = it.percent;
-        barAlpha = it.dim ? 150 : 255;  // asleep / last known value: same colours, a little faded
         barColor = it.low ? red : it.charging ? charge : it.full ? green
                  : it.accent != Accent::None ? Rgb{ AccentColor(it.accent, light).r, AccentColor(it.accent, light).g, AccentColor(it.accent, light).b }
                  : green;
         chartColor = it.accent != Accent::None
                    ? Rgb{ AccentColor(it.accent, g_light).r, AccentColor(it.accent, g_light).g, AccentColor(it.accent, g_light).b }
                    : barColor;
+        if (dimReading) barColor = levelColor;
         barY = y;
         y += Px(6) + Px(12);
         // status and extra lines
@@ -2168,9 +2191,10 @@ void ShowCard(HWND strip, int item) {
         }
         y += pad - Px(2);
         // the icon goes first, drawn in the device's colour like the strip
-        lines.insert(lines.begin(), Line{ std::move(glyph), it.accent != Accent::None
-                                              ? Rgb{ AccentColor(it.accent, light).r, AccentColor(it.accent, light).g, AccentColor(it.accent, light).b }
-                                              : fg, pad, glyphY });
+        Rgb glyphColor = dimReading ? levelColor : it.accent != Accent::None
+                       ? Rgb{ AccentColor(it.accent, light).r, AccentColor(it.accent, light).g, AccentColor(it.accent, light).b }
+                       : fg;
+        lines.insert(lines.begin(), Line{ std::move(glyph), glyphColor, pad, glyphY });
     }
     W = std::min(W, maxW);
     int H = y;
@@ -2186,7 +2210,7 @@ void ShowCard(HWND strip, int item) {
     if (barY >= 0) {
         int bw = W - 2 * pad, bh = Px(6);
         FillRound(cv, pad, barY, bw, bh, bh / 2, track, light ? 28 : 40);
-        if (pct > 0) FillRound(cv, pad, barY, std::max(bh, bw * std::min(pct, 100) / 100), bh, bh / 2, barColor, barAlpha);
+        if (pct > 0) FillRound(cv, pad, barY, std::max(bh, bw * std::min(pct, 100) / 100), bh, bh / 2, barColor, 255);
     }
     if (chartY >= 0) {
         // Time runs left to right: the last 24 hours, "now", then (when there is an estimate) the forecast down

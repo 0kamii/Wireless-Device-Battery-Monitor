@@ -69,5 +69,34 @@ int main() {
     assert(deduped[1].key == L"logi:unit:11223344");
     assert(DevicesToJson(deduped).find("},{") != std::string::npos);
 
+    assert(json.find("batteryBand") == std::string::npos);
+    assert(json.find("chargeState") == std::string::npos);
+    s.batteryBand = BatteryBand::Normal;
+    s.percent = 100;
+    s.chargeKnown = true;
+    assert(DevicesToJson({s}).find("\"chargeState\":\"charging\"") != std::string::npos);
+    s.full = true;
+    assert(DevicesToJson({s}).find("\"chargeState\":\"complete\"") != std::string::npos);
+    s.full = s.charging = false;
+    s.batteryBand = BatteryBand::Low;
+    s.percent = 20;
+    assert(DevicesToJson({s}).find("\"batteryBand\":\"low\"") != std::string::npos);
+    assert(DevicesToJson({s}).find("\"chargeState\":\"on_battery\"") != std::string::npos);
+    s.batteryBand = BatteryBand::Critical;
+    s.percent = 5;
+    s.chargeKnown = false;
+    assert(DevicesToJson({s}).find("\"batteryBand\":\"critical\"") != std::string::npos);
+    assert(DevicesToJson({s}).find("\"chargeState\":\"unknown\"") != std::string::npos);
+    s.charging = true;
+    s.chargeKnown = true;
+    for (int stale = 0; stale < 3; ++stale) {
+        s.asleep = stale == 0;
+        s.connected = stale != 1;
+        s.percent = stale == 2 ? -1 : 5;
+        auto historical = DevicesToJson({s});
+        assert(historical.find("batteryBand") == std::string::npos);
+        assert(historical.find("chargeState") == std::string::npos);
+        assert(historical.find("\"charging\":false") != std::string::npos);
+    }
     return 0;
 }

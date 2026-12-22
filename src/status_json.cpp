@@ -1,4 +1,5 @@
 #include "status_json.h"
+#include "power_json.h"
 
 #include <windows.h>
 
@@ -70,21 +71,46 @@ std::string BuildStatusJson(const std::vector<StatusDevice>& devices, const std:
     out += "  \"devices\": [";
     for (size_t i = 0; i < devices.size(); i++) {
         const StatusDevice& d = devices[i];
-        int shown = d.percent >= 0 ? d.percent : d.lastPct;  // what the widget shows: live or last known
+        StatusDevice resolved = d;
+        if (d.view) {
+            resolved.percent = d.view->percent;
+            resolved.asleep = d.view->reason == battery_state::Reason::SleepReported;
+            resolved.charging = d.view->state == battery_state::State::Current &&
+                                d.view->live && d.view->charging;
+            resolved.full = d.view->state == battery_state::State::Current &&
+                            d.view->live && d.view->full;
+            if (!d.receiverBound) resolved.charging = d.view->charging;
+        }
+        const bool current = !d.view ||
+            (d.view->state == battery_state::State::Current && d.view->live);
+        const bool usable = current || (!d.receiverBound && d.connected);
+        int shown = d.view ? d.view->percent : (d.percent >= 0 ? d.percent : d.lastPct);
         out += i ? ",\n    {" : "\n    {";
         out += "\"key\": " + JsonQuote(d.key);
         out += ", \"name\": " + JsonQuote(d.name);
         out += ", \"kind\": \"" + std::string(KindId(d.kind)) + "\"";
         out += ", \"via\": " + JsonQuote(d.via);
         out += ", \"percent\": " + std::to_string(shown);
-        out += std::string(", \"live\": ") + Bool(d.percent >= 0);
-        out += std::string(", \"charging\": ") + Bool(d.charging);
-        out += std::string(", \"asleep\": ") + Bool(d.asleep);
+        out += std::string(", \"live\": ") + Bool(d.view ? current : d.percent >= 0);
+        out += std::string(", \"charging\": ") + Bool(usable && power_json::Charging(resolved));
+        out += std::string(", \"asleep\": ") + Bool(resolved.asleep);
         out += std::string(", \"connected\": ") + Bool(d.connected);
-        out += std::string(", \"low\": ") + Bool(!d.charging && shown >= 0 && shown <= lowThreshold);
+        bool low = usable && !resolved.charging && shown >= 0 && shown <= lowThreshold;
+        if (d.batteryBand != BatteryBand::Unreported)
+            low = low && power_json::Fresh(resolved) && resolved.chargeKnown && !resolved.full;
+        out += std::string(", \"low\": ") + Bool(low);
+        if (current) out += power_json::Fields(resolved, " ");
         out += ", \"levelText\": " + JsonQuote(d.levelText);
         out += ", \"detail\": " + JsonQuote(d.detail);
         out += ", \"millivolts\": " + std::to_string(d.millivolts);
+        if (d.view) {
+            out += ", \"state\": " + Quoted(battery_state::StateId(d.view->state));
+            out += ", \"reason\": " + Quoted(battery_state::ReasonId(d.view->reason));
+            out += ", \"last_reading_at\": " +
+                   (d.view->readingUtc.empty() ? std::string("null") : Quoted(d.view->readingUtc));
+            out += ", \"reading_age_seconds\": " +
+                   (d.view->readingTick == 0 ? std::string("null") : std::to_string(d.readingAgeSeconds));
+        }
         out += "}";
     }
     if (!devices.empty()) out += "\n  ";

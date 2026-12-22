@@ -2,6 +2,13 @@
 # Windows tests remain driven by the root Makefile for now.
 
 if(WB_BUILD_LINUX AND NOT WIN32)
+    foreach(policy_test battery_state hid_inventory logitech_idle)
+        add_executable(${policy_test}_test ${policy_test}_test.cpp)
+        target_link_libraries(${policy_test}_test PRIVATE wb_headers)
+        target_compile_options(${policy_test}_test PRIVATE -Wall -Wextra -UNDEBUG)
+        add_test(NAME ${policy_test}_test COMMAND ${policy_test}_test)
+    endforeach()
+
     add_executable(linux_hid_test linux_hid_test.cpp)
     target_link_libraries(linux_hid_test PRIVATE wb_headers wb_drivers)
     target_compile_options(linux_hid_test PRIVATE -Wall -Wno-missing-field-initializers)

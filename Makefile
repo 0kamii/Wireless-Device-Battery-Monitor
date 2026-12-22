@@ -74,6 +74,12 @@ test: test-update-core test-update-win test-update-signature
 	./build/airpods_protocol_test.exe
 	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/reading_freshness_test.cpp -o build/reading_freshness_test.exe
 	./build/reading_freshness_test.exe
+	$(CXX) $(CXXFLAGS) tests/battery_state_test.cpp -o build/battery_state_test.exe
+	./build/battery_state_test.exe
+	$(CXX) $(CXXFLAGS) tests/hid_inventory_test.cpp -o build/hid_inventory_test.exe
+	./build/hid_inventory_test.exe
+	$(CXX) $(CXXFLAGS) tests/logitech_idle_test.cpp -o build/logitech_idle_test.exe
+	./build/logitech_idle_test.exe
 	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/controller_idle_test.cpp -o build/controller_idle_test.exe
 	./build/controller_idle_test.exe
 	$(CXX) -std=c++17 -O2 -Wall tests/myfinder_layout_test.cpp -o build/myfinder_layout_test.exe

@@ -11,6 +11,7 @@
 // github.com/Sapd/HeadsetControl (headset voltage calibration); PRO X Wireless: G HUB's power model
 // for 046D:0ABA (pro_headset/pro_x_wireless_headset_battery.xml), checked against G HUB (#3434).
 #include "drivers.h"
+#include "battery_report.h"
 
 #include <algorithm>
 #include <cwctype>
@@ -39,11 +40,15 @@ public:
         return hasShort_ || hasLong_;
     }
     bool hasLong() const { return hasLong_; }
+    bool hadIoFailure() const { return ioFailure_; }
+    unsigned failureCount() const { return failureCount_; }
+    BatteryOutcome requestOutcome() const { return requestOutcome_; }
 
     // Sends a request and waits for its reply. Returns 1 = reply (params in `p`), 0 = error reply
     // (code in `err`), -1 = no answer. `timedOut` distinguishes an exhausted reply wait from a failed send.
     int Request(BYTE idx, BYTE b2, BYTE b3, std::initializer_list<BYTE> params, std::vector<BYTE>& p, BYTE& err,
                 bool forceShort = false, int timeoutMs = 500, bool* timedOut = nullptr) {
+        requestOutcome_ = BatteryOutcome::NoResponse;
         if (timedOut) *timedOut = false;
         bool useLong = hasLong_ && !forceShort;
         if (!useLong && !hasShort_) return -1;
@@ -56,7 +61,12 @@ public:
         for (BYTE v : params) if (i < msg.size()) msg[i++] = v;
         l_.Flush();
         s_.Flush();
-        if (!(useLong ? l_ : s_).Write(msg)) return -1;
+        if (!(useLong ? l_ : s_).Write(msg)) {
+            ioFailure_ = true;
+            ++failureCount_;
+            requestOutcome_ = BatteryOutcome::QueryFailed;
+            return -1;
+        }
 
         ULONGLONG end = GetTickCount64() + timeoutMs;
         std::vector<BYTE> r;
@@ -66,10 +76,13 @@ public:
                     if ((r[0] != 0x10 && r[0] != 0x11) || r[1] != idx) continue;
                     if (r[2] == b2 && r[3] == b3) {
                         p.assign(r.begin() + 4, r.end());
+                        requestOutcome_ = BatteryOutcome::Reported;
                         return 1;
                     }
                     if ((r[2] == 0xFF || r[2] == 0x8F) && r[3] == b2 && r[4] == b3) {
                         err = r[5];
+                        ++failureCount_;
+                        requestOutcome_ = BatteryOutcome::QueryFailed;
                         return 0;
                     }
                 }
@@ -94,6 +107,9 @@ public:
 private:
     HidDev s_, l_;
     bool hasShort_ = false, hasLong_ = false;
+    bool ioFailure_ = false;
+    unsigned failureCount_ = 0;
+    BatteryOutcome requestOutcome_ = BatteryOutcome::NoResponse;
 };
 
 // Voltage -> % for a typical Li-ion cell (mice/keyboards).
@@ -138,8 +154,38 @@ DeviceKind KindFromType(BYTE t) {
 }
 
 // Fills battery fields from whichever battery feature the device has. Returns false if none.
-bool ReadBattery20(Hidpp& h, BYTE idx, USHORT pid, DeviceStatus& s) {
+bool ReadBattery20(Hidpp& h, BYTE idx, USHORT pid, DeviceStatus& s, bool reportedName) {
     std::vector<BYTE> p;
+    if (reportedName && IsMxMaster4ReportedName(s.name)) {
+        // Preserve only protocol percentages for this raw-report policy. Unified
+        // battery advertises SoC support in capabilities byte 1, bit 1; coarse
+        // levels and voltage/ADC estimates cannot seed a raw percentage.
+        BYTE f = h.FeatureIndex(idx, 0x1004);
+        if (!f && h.requestOutcome() != BatteryOutcome::Reported) {
+            s.outcome = h.requestOutcome();
+            return true;
+        }
+        const bool unified = f != 0;
+        if (unified) {
+            if (!h.Call(idx, f, 0, {}, p)) { s.outcome = h.requestOutcome(); return true; }
+            if (p.size() < 2) { s.outcome = BatteryOutcome::InvalidResponse; return true; }
+            if (!(p[1] & 2)) { s.outcome = BatteryOutcome::Unavailable; return true; }
+        } else {
+            f = h.FeatureIndex(idx, 0x1000);
+            if (!f) {
+                s.outcome = h.requestOutcome() == BatteryOutcome::Reported
+                                ? BatteryOutcome::Unavailable : h.requestOutcome();
+                return true;
+            }
+        }
+        if (!h.Call(idx, f, unified ? 1 : 0, {}, p)) { s.outcome = h.requestOutcome(); return true; }
+        if (p.size() < 3 || p[0] > 100) { s.outcome = BatteryOutcome::InvalidResponse; return true; }
+        s.percent = p[0];  // zero remains zero, including charging-complete replies
+        s.charging = unified ? (p[2] >= 1 && p[2] <= 3) : (p[2] >= 1 && p[2] <= 4);
+        s.full = p[2] == 3;
+        s.outcome = BatteryOutcome::Reported;
+        return true;
+    }
     if (BYTE f = h.FeatureIndex(idx, 0x1004)) {  // UNIFIED_BATTERY: get_status (fn 1)
         if (h.Call(idx, f, 1, {}, p) && p.size() >= 3) {
             int soc = p[0], level = p[1], st = p[2];
@@ -185,9 +231,10 @@ bool ReadBattery20(Hidpp& h, BYTE idx, USHORT pid, DeviceStatus& s) {
     return false;
 }
 
-void ReadNameAndType20(Hidpp& h, BYTE idx, DeviceStatus& s) {
+bool ReadNameAndType20(Hidpp& h, BYTE idx, DeviceStatus& s) {
     BYTE f = h.FeatureIndex(idx, 0x0005);  // DEVICE_NAME
-    if (!f) return;
+    if (!f) return false;
+    bool reportedName = false;
     std::vector<BYTE> p;
     if (h.Call(idx, f, 0, {}, p) && !p.empty()) {
         int len = p[0];
@@ -202,11 +249,13 @@ void ReadNameAndType20(Hidpp& h, BYTE idx, DeviceStatus& s) {
             if (name.size() == before) break;
         }
         if (!name.empty()) {
+            reportedName = (int)name.size() == len;
             std::wstring w(name.begin(), name.end());
             s.name = (w.rfind(L"Logitech", 0) == 0 || w.rfind(L"G ", 0) == 0 || w.rfind(L"MX", 0) == 0) ? w : L"Logitech " + w;
         }
     }
     if (h.Call(idx, f, 2, {}, p) && !p.empty()) s.kind = KindFromType(p[0]);
+    return reportedName;
 }
 
 // DEVICE_INFORMATION (0x0003) getDeviceInfo: [entity count][unit id x4][transport x2][model id x6]...
@@ -247,7 +296,7 @@ bool ReadBattery10(Hidpp& h, BYTE idx, DeviceStatus& s) {
 // and the collections of one interface differ only in "&colNN" and the last "&NNNN" of the
 // instance part. Returns an empty string for a path of another shape (all such paths then share
 // one group, which is how they were polled before).
-std::wstring PhysicalKey(const HidColl& c) {
+std::wstring NormalizedPhysicalPath(const HidColl& c) {
     std::wstring p = c.path;
     for (auto& ch : p) ch = towlower(ch);
     size_t a = p.find(L'#');
@@ -262,13 +311,37 @@ std::wstring PhysicalKey(const HidColl& c) {
     return hw + L"#" + inst;
 }
 
+// Collection-path fallbacks are presence identities, not physical-device groups.
+// A sibling can supply a container only when the normalized path proves the
+// association and all matching container evidence agrees.
+std::wstring PhysicalKey(const HidColl& c, const std::vector<HidColl>& collections) {
+    if (!c.transportId.empty() && c.transportId.rfind(L"path:", 0) != 0) return c.transportId;
+    const auto path = NormalizedPhysicalPath(c);
+    if (path.empty()) return c.transportId;  // empty preserves legacy non-Windows grouping
+    std::wstring container;
+    for (const auto& sibling : collections) {
+        if (sibling.vid != c.vid || sibling.pid != c.pid ||
+            sibling.transportId.rfind(L"container:", 0) != 0 || NormalizedPhysicalPath(sibling) != path) continue;
+        if (!container.empty() && container != sibling.transportId) return path;
+        container = sibling.transportId;
+    }
+    return container.empty() ? path : container;
+}
+
 // Polls one physical device (receiver, cable or Bluetooth link) given its HID++ collections.
 // `suffix` keeps the fallback keys of identical receivers apart. Returns true if it reported a device.
 bool PollLogitechDevice(PollContext& ctx, USHORT pid, const std::vector<const HidColl*>& shorts,
-                        const std::vector<const HidColl*>& longs, const std::wstring& suffix) {
+                        const std::vector<const HidColl*>& longs, const std::wstring& suffix,
+                        const std::wstring& group) {
     if (shorts.empty() && longs.empty()) return false;
+    const auto& physical = *(longs.empty() ? shorts[0] : longs[0]);
+    const auto& transport = group.rfind(L"container:", 0) == 0 ? group : physical.transportId;
     Hidpp h;
-    if (!h.Open(shorts.empty() ? nullptr : shorts[0], longs.empty() ? nullptr : longs[0])) return false;
+    if (!h.Open(shorts.empty() ? nullptr : shorts[0], longs.empty() ? nullptr : longs[0])) {
+        if (!transport.empty()) ctx.transportOutcomes[transport] = BatteryOutcome::QueryFailed;
+        return false;
+    }
+    if (!transport.empty()) ctx.transportOutcomes[transport] = BatteryOutcome::NoResponse;
 
     std::wstring product = HidProduct(longs.empty() ? *shorts[0] : *longs[0]);
     bool isReceiver = product.find(L"Receiver") != std::wstring::npos || product.find(L"USB Receiver") != std::wstring::npos;
@@ -304,12 +377,17 @@ bool PollLogitechDevice(PollContext& ctx, USHORT pid, const std::vector<const Hi
         s.via = idx == 0xFF ? L"USB / Bluetooth" : L"Logitech receiver";
         s.graceSec = idx == 0xFF ? 0 : 1800;  // receiver devices drop off the link while sleeping
         s.kind = passthrough ? DeviceKind::Mouse : GuessKind(s.name);
-        if (bluetooth) s.btContainer = HidContainer(path);
+        s.vid = 0x046D;
+        s.pid = pid;
+#ifdef _WIN32
+        if (bluetooth) s.btContainer = HidContainer(path);  // Windows device container, unavailable on hidraw
+#endif
 
         // Logi Bolt (BLE-based) keyboards/mice can take ~600-800 ms to wake from BLE peripheral
         // latency on the initial ping when idle, whereas empty or offline receiver slots immediately
         // return a 0x8F error from the receiver in ~20 ms.
         int pingTimeoutMs = (idx == 0xFF) ? 400 : 1000;
+        const auto failuresBefore = h.failureCount();
         bool timedOut = false;
         int r = h.Request(idx, 0x00, 0x10 | kSwId, { 0, 0, 0x5A }, p, err, false, pingTimeoutMs, &timedOut);
         if (idx != 0xFF && wakeRetryAvailable && r == -1 && timedOut) {
@@ -318,11 +396,25 @@ bool PollLogitechDevice(PollContext& ctx, USHORT pid, const std::vector<const Hi
             // Keep the existing 1000 ms reply window; never retry explicit receiver errors.
             r = h.Request(idx, 0x00, 0x10 | kSwId, { 0, 0, 0x5A }, p, err, false, pingTimeoutMs);
         }
+        if (!transport.empty()) {
+            // A ping proves responsiveness, not a battery report; failures stay slot-local.
+            ctx.slotOutcomes[{transport, idx}] = r == 1
+                ? (p.size() >= 3 && p[0] >= 2 ? BatteryOutcome::NoResponse : BatteryOutcome::InvalidResponse)
+                : h.requestOutcome();
+        }
         bool found = false;
         if (r == 1 && p.size() >= 3 && p[0] >= 2) {
-            ReadNameAndType20(h, idx, s);
-            found = ReadBattery20(h, idx, pid, s);
+            const bool reportedName = ReadNameAndType20(h, idx, s);
+            found = ReadBattery20(h, idx, pid, s, reportedName);
+            if (found && reportedName && IsMxMaster4ReportedName(s.name) && s.percent >= 0 && s.percent <= 100)
+                StampBatteryReport(s);
             std::wstring unit = found ? ReadUnitId20(h, idx) : L"";
+            if (reportedName) ApplyMxMaster4Policy(s, transport, idx, unit);
+            else {
+                s.transportId = transport;
+                s.transportSlot = idx;
+                s.logicalIdentity = unit;
+            }
             if (!unit.empty()) {
                 s.key = L"logi:unit:" + unit;
                 // Unplugging the cable hands a receiver device back to its receiver; keep the
@@ -338,8 +430,14 @@ bool PollLogitechDevice(PollContext& ctx, USHORT pid, const std::vector<const Hi
             if (s.kind == DeviceKind::Other) s.kind = GuessKind(s.name);
             ctx.out.push_back(s);
             any = true;
+        } else if (!transport.empty() && h.failureCount() != failuresBefore) {
+            // Follow-up metadata/feature errors must survive later unanswered
+            // requests without leaking a different slot's errors into this one.
+            ctx.slotOutcomes[{transport, idx}] = BatteryOutcome::QueryFailed;
         }
     }
+    if (!transport.empty() && h.hadIoFailure())
+        ctx.transportOutcomes[transport] = BatteryOutcome::QueryFailed;
     return any;
 }
 
@@ -364,18 +462,18 @@ void PollLogitech(PollContext& ctx) {
         std::vector<std::wstring> groups;
         for (const auto* list : { &allShorts, &allLongs })
             for (const HidColl* c : *list) {
-                std::wstring k = PhysicalKey(*c);
+                std::wstring k = PhysicalKey(*c, ctx.colls);
                 if (std::find(groups.begin(), groups.end(), k) == groups.end()) groups.push_back(k);
             }
 
         bool any = false;
         for (size_t g = 0; g < groups.size(); ++g) {
             std::vector<const HidColl*> shorts, longs;
-            for (const HidColl* c : allShorts) if (PhysicalKey(*c) == groups[g]) shorts.push_back(c);
-            for (const HidColl* c : allLongs) if (PhysicalKey(*c) == groups[g]) longs.push_back(c);
+            for (const HidColl* c : allShorts) if (PhysicalKey(*c, ctx.colls) == groups[g]) shorts.push_back(c);
+            for (const HidColl* c : allLongs) if (PhysicalKey(*c, ctx.colls) == groups[g]) longs.push_back(c);
             // Keys of the first device stay as they were; a second identical receiver gets "#2", ...
             std::wstring suffix = g ? L"#" + std::to_wstring(g + 1) : L"";
-            if (PollLogitechDevice(ctx, pid, shorts, longs, suffix)) any = true;
+            if (PollLogitechDevice(ctx, pid, shorts, longs, suffix, groups[g])) any = true;
         }
         if (any) g_hidppSeen.insert(pid);
         if (any || g_hidppSeen.count(pid)) ctx.Claim(vid, pid);

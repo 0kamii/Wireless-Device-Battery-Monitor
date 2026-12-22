@@ -29,8 +29,8 @@ inline void ParseFile(Store& store, const std::string& content, int64_t now) {
 inline bool RecordSamples(Store& store, const std::vector<DeviceStatus>& devices, int64_t now) {
     bool changed = false;
     for (const auto& d : devices) {
-        if (!d.connected || d.asleep || d.percent < 0 || d.percent > 100) continue;
-        Sample s{ d.key, now, d.percent, d.charging };
+        if (!d.connected || d.asleep || d.PowerPending() || d.percent < 0 || d.percent > 100) continue;
+        Sample s{ d.key, now, d.percent, d.HistoryOnPower() };
         if (store.Record(s)) changed = true;
     }
     return changed;
@@ -990,9 +990,9 @@ void DrawWidgetStrip(GtkDrawingArea*, cairo_t* cr, int width, int height, gpoint
         const bool offline = !s.connected;
         const bool dim = offline || s.percent < 0 || s.asleep;
         const double alpha = dim ? 0.55 : 1.0;
-        const bool isLow = !offline && !s.charging && s.percent >= 0 && s.percent <= 20;
-        const bool isFull = !offline && (s.full || (s.charging && s.percent >= 100));
-        const bool isCharging = !offline && !s.asleep && s.charging && !isFull;
+        const bool isLow = !dim && !s.OnExternalPower() && !s.PowerPending() && s.percent <= 20;
+        const bool isFull = !dim && s.FullyCharged();
+        const bool isCharging = !dim && s.charging && !isFull;
 
         Accent accent = g_widgetWin.useBrandAccents ? BrandOf(s) : Accent::None;
         BrandColor bc = AccentColor(accent, false);
@@ -1418,6 +1418,11 @@ void UpdateLinuxWidgetWindow(GtkApplication* app,
         labelIn.push_back({ d.kind, disp });
         if (!tip.empty()) tip += "\n";
         tip += WideToUtf8(disp) + ": " + (d.percent >= 0 ? (std::to_string(d.percent) + "%") : "?");
+        if (d.connected && !d.asleep && d.percent >= 0) {
+            if (d.FullyCharged()) tip += ", " + WideToUtf8(T(L"fully charged"));
+            else if (d.charging) tip += ", " + WideToUtf8(T(L"charging"));
+            if (const auto* warning = d.BatteryWarning()) tip += ", " + WideToUtf8(T(warning));
+        }
     }
     g_widgetWin.shortLabels = ShortLabels(labelIn, 3);
     if (tip.empty()) {

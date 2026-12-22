@@ -21,6 +21,9 @@
 // answers the same 20 01 request with a full 32-byte reply:
 //   [20 01 00 level status 'L' 'F' '2' 01 ... sum]  status 1 = level valid (0% is a real reading),
 //   status 0 with level FF = no reading yet; byte 31 = byte sum of bytes 0..30.
+//   r2 reserves 9..30 as zeros. r3 uses 9..12 for 'P', 1, power, band. Power is unknown (0),
+//   charging (64h), on battery (65h) or complete (66h). Band is normal (0), low (1), critical (2).
+//   The percentage and the charge controller's completion indication are independent.
 // The receiver is told apart from the cable (same USB id) by its extra interface-0 collection
 // (usage page 1, usage 0, 64-byte reports, no feature report).
 // AJAZZ AK820 Max Plus on the 0C45:FEFE dongle (issue #2854, tested by the reporter) echoes 20 01 with
@@ -31,6 +34,7 @@
 // In the 48 joined data bytes: [16] work mode (2 = 2.4 GHz), [17] level in percent, [18] charge status.
 // The 0C45 dongles try it only when 20 01 gives no level; on 0C45:FDFD (AK820 Pro) it is untested.
 #include "drivers.h"
+#include "battery_report.h"
 
 #include <algorithm>
 #include <map>
@@ -145,78 +149,167 @@ bool QueryDeviceInfo(HidDev& d, int& level, bool& charging) {
     return true;
 }
 
-enum class Flow2 { Level, NoReading, Stock, Silent };
+enum class Flow2 { Level, NoReading, Stock, Silent, Failed, Invalid };
 
 // One LF2-v1 query. A stock-firmware echo (no LF2 signature) ends it at once.
-Flow2 QueryFlow2(HidDev& d, int& level) {
+Flow2 QueryFlow2(HidDev& d, DeviceStatus& status, ULONGLONG deadline) {
     std::vector<BYTE> req(1 + kLen, 0);
     req[1] = 0x20;
     req[2] = 0x01;
     req[kLen] = Sum(req, 1, kLen - 1);
     d.Flush();
-    if (!d.Write(req)) return Flow2::Silent;
-    // LF2-v1 waits for fresh radio telemetry, which can take longer than the usual 500 ms.
-    const ULONGLONG end = GetTickCount64() + 2000;
+    // Both attempts share the collection's absolute budget, including their writes.
+    const ULONGLONG end = std::min(deadline, GetTickCount64() + 2000);
+    int writeMs = std::min(500, (int)((LONGLONG)end - (LONGLONG)GetTickCount64()));
+    if (writeMs <= 0) return Flow2::Silent;
+    if (!d.Write(req, writeMs)) return Flow2::Failed;
+    Flow2 missed = Flow2::Silent;
     for (;;) {
         int left = (int)((LONGLONG)end - (LONGLONG)GetTickCount64());
-        if (left <= 0) return Flow2::Silent;
+        if (left <= 0) return missed;
         std::vector<BYTE> r;
         int n = d.Read(r, left);
-        if (n < 0) return Flow2::Silent;
+        if (n < 0) return missed;
         if (n < 4 || r[0] != 0x20 || r[1] != 0x01 || r[2] != 0x00) continue;
-        if (n != (int)kLen || r[5] != 'L' || r[6] != 'F' || r[7] != '2' || r[8] != 1) return Flow2::Stock;
+        // Only a stock echo is evidence for suppressing future probes. Truncated LF2
+        // telemetry and unsupported versions must remain retryable.
+        if (n == 4) return Flow2::Stock;
+        missed = Flow2::Invalid;
+        if (n != (int)kLen || r.size() != kLen) continue;
+        if (r[5] != 'L' || r[6] != 'F' || r[7] != '2') {
+            if (r == std::vector<BYTE>(req.begin() + 1, req.end())) return Flow2::Stock;
+            continue;
+        }
+        if (r[8] != 1) continue;
         if (r[31] != Sum(r, 0, 31)) continue;
-        if (r[4] == 0 && r[3] == 0xFF) return Flow2::NoReading;
+        const bool legacy = std::all_of(r.begin() + 9, r.begin() + 31, [](BYTE b) { return b == 0; });
+        if (r[4] == 0 && r[3] == 0xFF) {
+            if (legacy) return Flow2::NoReading;
+            continue;
+        }
         if (r[4] != 1 || r[3] > 100) continue;
-        level = r[3];
+        if (!legacy) {
+            if (r[9] != 0x50 || r[10] != 1 ||
+                (r[11] != 0 && r[11] != 0x64 && r[11] != 0x65 && r[11] != 0x66) ||
+                r[12] != (r[3] <= 5 ? 2 : r[3] <= 20 ? 1 : 0) ||
+                !std::all_of(r.begin() + 13, r.begin() + 31, [](BYTE b) { return b == 0; })) continue;
+            status.batteryBand = r[12] == 2 ? BatteryBand::Critical :
+                                 r[12] == 1 ? BatteryBand::Low : BatteryBand::Normal;
+            status.chargeKnown = r[11] != 0;
+            status.charging = r[11] == 0x64;
+            status.full = r[11] == 0x66;
+        }
+        status.percent = r[3];
         return Flow2::Level;
     }
 }
 
-// Receivers that answered like stock firmware are not asked again until they are replugged.
-std::map<std::wstring, bool> g_flow2Stock;
+// Suppression follows the actual collection and is cleared when it disappears.
+std::set<std::wstring> g_flow2Stock;
+std::map<std::wstring, std::wstring> g_flow2Keys;
+
+BatteryOutcome Flow2Outcome(Flow2 got) {
+    switch (got) {
+        case Flow2::Level: return BatteryOutcome::Reported;
+        case Flow2::NoReading: return BatteryOutcome::Unavailable;
+        case Flow2::Invalid: return BatteryOutcome::InvalidResponse;
+        case Flow2::Failed: return BatteryOutcome::QueryFailed;
+        default: return BatteryOutcome::NoResponse;
+    }
+}
+
+int Flow2Strength(Flow2 got) {
+    switch (got) {
+        case Flow2::Level: return 5;
+        case Flow2::NoReading: return 4;
+        case Flow2::Invalid: return 3;
+        case Flow2::Failed: return 2;
+        default: return 1;
+    }
+}
 
 void PollFlow2Receiver(PollContext& ctx) {
     constexpr USHORT vid = 0x388D, pid = 0x0002;
-    std::map<std::wstring, bool> seen;
     if (ctx.IsClaimed(vid, pid)) return;
-    bool receiver = !ctx.Find(vid, pid, [](const HidColl& c) {
+    const auto receivers = ctx.Find(vid, pid, [](const HidColl& c) {
         return c.iface == 0 && c.page() == 0x0001 && c.usage() == 0 && c.inLen() == 64 && c.outLen() == 64 &&
                c.featLen() == 0;
-    }).empty();
-    if (!receiver) {
-        g_flow2Stock.clear();
-        return;
+    });
+    const auto via = ctx.Find(vid, pid, [](const HidColl& c) {
+        return c.iface == 2 && c.page() == 0xFF60 && c.usage() == 0x0061 && c.inLen() == kLen + 1 &&
+               c.outLen() == kLen + 1;
+    });
+    std::set<std::wstring> present;
+    for (const HidColl* c : via) {
+        const bool paired = std::any_of(receivers.begin(), receivers.end(), [c](const HidColl* rx) {
+            // On a non-removable port the interfaces have no common container, only their own paths.
+            return rx->transportId == c->transportId ||
+                   (rx->transportId.rfind(L"path:", 0) == 0 && c->transportId.rfind(L"path:", 0) == 0);
+        });
+        if (paired) present.insert(c->transportId + L"|" + c->path);
     }
-    for (const HidColl* c : ctx.Find(vid, pid, [](const HidColl& c) {
-             return c.iface == 2 && c.page() == 0xFF60 && c.usage() == 0x0061 && c.inLen() == kLen + 1 &&
-                    c.outLen() == kLen + 1;
-         })) {
-        if (g_flow2Stock.count(c->path)) {
-            seen[c->path] = true;
-            continue;
-        }
-        HidDev d;
-        if (!d.Open(*c)) continue;
-        int level = -1;
-        Flow2 got = QueryFlow2(d, level);
-        if (got == Flow2::Silent) got = QueryFlow2(d, level);  // the first request after idle can be lost
-        if (got == Flow2::Stock) {
-            seen[c->path] = true;
-            continue;
-        }
-        if (got == Flow2::Silent) continue;
+    for (auto it = g_flow2Stock.begin(); it != g_flow2Stock.end();) {
+        if (!present.count(*it)) it = g_flow2Stock.erase(it);
+        else ++it;
+    }
+    for (auto it = g_flow2Keys.begin(); it != g_flow2Keys.end();) {
+        const bool here = std::any_of(via.begin(), via.end(),
+                                      [&](const HidColl* c) { return c->transportId == it->first; });
+        if (here) ++it;
+        else it = g_flow2Keys.erase(it);
+    }
+    std::set<std::wstring> handled;
+    for (const HidColl* c : via) {
+        const std::wstring collectionId = c->transportId + L"|" + c->path;
+        if (!present.count(collectionId) || g_flow2Stock.count(collectionId)) continue;
+        const bool bound = !c->transportId.empty();
+        if (bound && handled.count(c->transportId)) continue;
         DeviceStatus s;
         s.key = L"sonix:388D:0002";
         s.name = L"Lofree Flow 2";
         s.kind = DeviceKind::Keyboard;
         s.via = L"2.4 GHz receiver";
-        s.graceSec = 1800;  // keep the last reading while the keyboard sleeps
-        if (got == Flow2::Level) s.percent = level;
+        s.pid = pid;
+        if (bound) {
+            auto found = g_flow2Keys.find(c->transportId);
+            if (found == g_flow2Keys.end()) {
+                // The first free key: a receiver moved to another port keeps its name and history.
+                std::wstring key = s.key;
+                for (size_t slot = 2; std::any_of(g_flow2Keys.begin(), g_flow2Keys.end(),
+                                                  [&](const auto& used) { return used.second == key; }); ++slot)
+                    key = s.key + L"#" + std::to_wstring(slot);
+                found = g_flow2Keys.emplace(c->transportId, key).first;
+            }
+            s.key = found->second;
+            s.rawReportPolicy = true;
+            s.transportId = c->transportId;
+            s.cacheIdentity = L"flow2:" + c->transportId;
+            s.note = L"Battery unavailable";
+        } else s.graceSec = 1800;
+        const ULONGLONG deadline = GetTickCount64() + 4000;
+        HidDev d;
+        Flow2 got = Flow2::Failed;
+        if (d.Open(*c)) {
+            got = QueryFlow2(d, s, deadline);
+            if (got == Flow2::Silent || got == Flow2::Invalid) {
+                Flow2 retry = QueryFlow2(d, s, deadline);
+                if (retry == Flow2::Stock || Flow2Strength(retry) > Flow2Strength(got)) got = retry;
+            }
+        }
+        if (got == Flow2::Stock) {
+            g_flow2Stock.insert(collectionId);
+            continue;
+        }
+        if (!bound && got != Flow2::Level && got != Flow2::NoReading) continue;
+        s.outcome = Flow2Outcome(got);
+        if (got == Flow2::Level) {
+            StampBatteryReport(s);
+            s.note.clear();
+        }
         ctx.Add(s, vid, pid);
-        break;
+        if (!bound) break;
+        handled.insert(c->transportId);
     }
-    for (auto& [path, stock] : seen) g_flow2Stock[path] = stock;
 }
 
 std::wstring KeyboardName(const HidColl& c) {

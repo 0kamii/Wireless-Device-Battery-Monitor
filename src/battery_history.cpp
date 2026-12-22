@@ -628,9 +628,9 @@ long long LastReadingTime(const std::wstring& key) {
     return t;
 }
 
-void Observe(const std::wstring& key, int percent, bool charging) {
+void Observe(const std::wstring& key, int percent, bool charging, int64_t receivedAt) {
     if (g_demo) return;
-    Sample s{key, UtcNow(), percent, charging};
+    Sample s{key, receivedAt > 0 ? receivedAt : UtcNow(), percent, charging};
     if (g_store.Record(s)) {
         Append(s);
         if (g_view && key == g_key) InvalidateRect(g_view, nullptr, FALSE);

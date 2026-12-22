@@ -103,7 +103,11 @@ any faster.
       "low": false,
       "levelText": "",
       "detail": "",
-      "millivolts": 2400
+      "millivolts": 2400,
+      "state": "current",
+      "reason": "none",
+      "last_reading_at": "2026-11-17T21:24:50Z",
+      "reading_age_seconds": 0
     }
   ]
 }
@@ -112,25 +116,33 @@ any faster.
 | Field | Meaning |
 |---|---|
 | `version` | Document version, currently `1`. |
-| `updated` | UTC time of the poll, ISO 8601. |
+| `updated` | UTC time the snapshot was generated, ISO 8601. |
 | `source` | `snapshot` (only in `status.json`). |
 | `key` | Stable device id (the same value the app uses for hiding and ordering). |
 | `kind` | `headset`, `mouse`, `keyboard`, `gamepad`, `phone` or `other`. |
-| `percent` | The percentage the app would show: the live value, or the last known value while the device sleeps, or `-1` when nothing is known. |
-| `live` | `true` when `percent` came from this poll, `false` when it is the last known value. |
-| `low` | `true` at 20% or below and not charging. |
+| `percent` | Current or retained percentage, including zero. `-1` indicates no displayed value. |
+| `live` | `true` only for a current reading. |
+| `state` | `current`, `last_known`, `unknown` or `disconnected`. |
+| `reason` | Evidence for the state, including `no_response`, `unavailable` and `sleep_reported`. See [last-known readings](last-known-battery.md). |
+| `last_reading_at` | Receipt time of the confirmed reading in UTC, or `null` if unknown. |
+| `reading_age_seconds` | Elapsed seconds at snapshot generation, or `null` if unknown. |
+| `low` | Current reading at or below 20% while off charge. A sleeping device keeps it for its last known value, except receiver-bound models. LF2-v1 r3 requires a confirmed on-battery report. |
+| `batteryBand` | Optional device band for a live LF2-v1 r3 reading. Values are `normal`, `low` (6–20%) or `critical` (0–5%), independent of notification settings. |
+| `chargeState` | Optional power state for the same reading. Values are `on_battery`, `charging`, `complete` or `unknown`. Completion is independent of percentage. |
 | `levelText` | Coarse level from devices that only report `Low`/`Full`/...; `percent` may be `-1`. |
 | `detail` | Extra breakdown such as `L 80%, R 75%, case 40%`. |
 | `millivolts` | Battery voltage when the device reports it, `0` otherwise. |
 | `asleep`, `charging`, `connected` | Device state as shown in the app. |
 
 The device list is already in the app's order, with devices hidden in the app
-(`HiddenDevices`) and, when `HideLastKnownDevices` is on, sleeping devices removed first.
+(`HiddenDevices`) and the last-known visibility and mouse preferences applied.
 
 `BatteryHub.exe --json` (1.1 and newer) prints a bare array instead: the same `key`, `name`, `via`,
 `kind`, `percent`, `detail`, `charging`, `asleep`, `connected` and `millivolts`, with `level` for
-`levelText`. The script normalises both shapes, so the snapshot and the fallback show the same icon
-and percentage.
+`levelText`. The optional `batteryBand` and `chargeState` fields use the same names in both formats.
+The one-shot command polls independently and has no access to the resident cache. Its result can be
+unavailable while the Windows snapshot still contains a last-known value. The state, reason and
+receipt-time fields are specific to the snapshot.
 
 ## Choosing what the label shows
 

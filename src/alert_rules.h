@@ -37,7 +37,8 @@ inline int EffectiveThreshold(const std::map<std::wstring, int>& overrides, cons
 inline bool ShouldNotify(const DeviceStatus& s, int threshold, bool& warned) {
     if (threshold == kDisabled) { warned = false; return false; }
     if (!s.connected || s.asleep || s.percent < -1 || s.percent > 100) return false;
-    if (s.charging) { warned = false; return false; }
+    if (s.PowerPending()) return false;
+    if (s.OnExternalPower()) { warned = false; return false; }
     if (s.percent < 0) return false;
     if (s.percent > threshold + 10) { warned = false; return false; }
     if (s.percent <= threshold && !warned) {
@@ -57,7 +58,8 @@ constexpr int kCriticalLevel = 10, kEmergencyLevel = 5;
 inline LowAlert EvaluateLow(const DeviceStatus& s, int threshold, LowLatch& l, bool tiers = true) {
     if (threshold == kDisabled) { l = {}; return LowAlert::None; }
     if (!s.connected || s.asleep || s.percent < -1 || s.percent > 100) return LowAlert::None;
-    if (s.charging || s.percent > threshold + 10) { l = {}; return LowAlert::None; }
+    if (s.PowerPending()) return LowAlert::None;
+    if (s.OnExternalPower() || s.percent > threshold + 10) { l = {}; return LowAlert::None; }
     if (s.percent < 0) return LowAlert::None;
     if (tiers && s.percent <= kEmergencyLevel && !l.emergency) {
         l.emergency = l.critical = l.low = true;
@@ -76,7 +78,7 @@ inline LowAlert EvaluateLow(const DeviceStatus& s, int threshold, LowLatch& l, b
 
 // "Fully charged" (PR #3946): once per charge, only when the level is seen reaching full while charging,
 // so a device already full on its charger when the app starts says nothing. Re-armed when unplugged.
-struct ChargedLatch { bool warned = false, chargingWithoutLevel = false; };
+struct ChargedLatch { bool warned = false, chargingWithoutLevel = false, observedCharging = false; };
 
 inline bool ShouldNotifyCharged(const DeviceStatus& s, int previousPercent, ChargedLatch& latch) {
     if (!s.connected || s.asleep || s.percent < -1 || s.percent > 100) return false;
@@ -85,12 +87,17 @@ inline bool ShouldNotifyCharged(const DeviceStatus& s, int previousPercent, Char
         if (s.charging && !s.full) latch.chargingWithoutLevel = true;
         return false;
     }
-    if (!s.charging && !s.full) { latch = {}; return false; }
-    bool full = s.full || s.percent >= 100;
-    bool reachedFull = (previousPercent >= 0 && previousPercent < 100) || (s.full && latch.chargingWithoutLevel);
+    if (s.PowerPending()) return false;
+    if (!s.OnExternalPower()) { latch = {}; return false; }
+    const bool rose = (previousPercent >= 0 && previousPercent < 100) || (s.full && latch.chargingWithoutLevel);
     latch.chargingWithoutLevel = false;
-    bool notify = full && reachedFull && !latch.warned;
-    if (full) latch.warned = true;  // already full when first seen: wait for the next charge
+    if (!s.FullyCharged()) {
+        latch.observedCharging = s.chargeKnown && s.charging;
+        return false;
+    }
+    // An explicit charging -> complete transition can occur at an unchanged 100%.
+    const bool notify = !latch.warned && (s.chargeKnown ? latch.observedCharging : rose);
+    latch.warned = true;  // already full when first seen: wait for the next charge
     return notify;
 }
 
@@ -104,6 +111,7 @@ constexpr int kChargeLimitCount = sizeof(kChargeLimits) / sizeof(kChargeLimits[0
 inline bool ShouldNotifyChargeLimit(const DeviceStatus& s, int limit, int previousPercent, bool& warned) {
     if (limit <= 0) { warned = false; return false; }
     if (!s.connected || s.asleep || s.percent < 0 || s.percent > 100) return false;
+    if (s.PowerPending()) return false;
     if (!s.charging || s.percent < limit - 5) { warned = false; return false; }
     if (!warned && s.percent >= limit && s.percent < 100 && previousPercent >= 0 && previousPercent < limit) {
         warned = true;

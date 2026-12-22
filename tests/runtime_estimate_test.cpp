@@ -1,4 +1,5 @@
 #include "../src/runtime_estimate.h"
+#include "../src/devices.h"
 #include <cassert>
 #include <cstdio>
 #include <cmath>
@@ -21,6 +22,20 @@ int main() {
     assert(EstimateRuntime({sample(8,70),sample(6,68),sample(4,65),sample(0,64,true)},now).state==RuntimeState::Charging);
     assert(EstimateRuntime({sample(16,80),sample(14,77),sample(12,74),sample(10,71)},now).state==RuntimeState::Stale);
     // A charging phase must not pollute the current discharge estimate.
+    {
+        DeviceStatus keyboard;
+        keyboard.chargeKnown = keyboard.full = true;
+        keyboard.batteryBand = BatteryBand::Normal;
+        keyboard.percent = 99;
+        assert(keyboard.FullyCharged() && !keyboard.charging);
+        auto complete = sample(4, keyboard.percent, keyboard.HistoryOnPower());
+        keyboard.full = false;
+        auto unplugged = sample(2, 98, keyboard.HistoryOnPower());
+        assert(complete.charging && !unplugged.charging);
+        auto e = EstimateRuntime({sample(8, 100, true), sample(6, 100, true), complete,
+                                  unplugged, sample(0, 94)}, now);
+        assert(e.state == RuntimeState::Insufficient && e.sampleCount == 2);
+    }
     {
         auto e=EstimateRuntime({sample(18,26),sample(16,80,true),sample(12,90,true),
                                 sample(9,91),sample(6,87),sample(3,84),sample(0,80)},now);

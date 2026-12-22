@@ -7,8 +7,10 @@
 
 static std::deque<std::vector<BYTE>> replies;
 static int opens, writes, infoWrites;
-static bool openOk = true, writeOk = true;
-bool HidDev::Open(const HidColl& c) { ++opens; c_ = c; return openOk; }
+static bool openOk = true, writeOk = true, consumeTimeout = false;
+static int waitedMs;
+static std::wstring openedPath;
+bool HidDev::Open(const HidColl& c) { ++opens; openedPath = c.path; c_ = c; return openOk; }
 void HidDev::Close() {}
 void HidDev::Flush() {}
 bool HidDev::Write(const std::vector<BYTE>& request, int ms) {
@@ -21,12 +23,14 @@ bool HidDev::Write(const std::vector<BYTE>& request, int ms) {
         assert(request == expected);
         ++infoWrites;
     }
-    assert(ms == 500);
+    assert(ms > 0 && ms <= 500);
+    if (consumeTimeout) { Sleep(ms); waitedMs += ms; }
     ++writes;
     return writeOk;
 }
 int HidDev::Read(std::vector<BYTE>& reply, int ms) {
     assert(ms > 0 && ms <= 2000);  // 2000: the Lofree LF2-v1 wait
+    if (consumeTimeout) { Sleep(ms); waitedMs += ms; }
     if (replies.empty()) return -1;
     reply = replies.front(); replies.pop_front();
     return reply.empty() ? -1 : static_cast<int>(reply.size());
@@ -73,6 +77,7 @@ int main() {
         assert(ctx.out.size() == 1 && ctx.out[0].percent == 73);
         assert(ctx.out[0].key == L"sonix:" + Hex4(id.first) + L":" + Hex4(id.second));
         assert(ctx.out[0].name == L"Keyboard" && ctx.out[0].graceSec == 1800);
+        assert(ctx.out[0].batteryBand == BatteryBand::Unreported && !ctx.out[0].chargeKnown);
         PollSonix(ctx); assert(opens == 1 && writes == 1);
     }
     // RSQ_20055_2.4G reports SONiX FF60:0061 on MI_01 only.
@@ -190,13 +195,139 @@ int main() {
     assert(flow.out.size() == 1 && flow.out[0].percent == 64 && flow.out[0].key == L"sonix:388D:0002");
     flow = pollFlow({lf2(0xFF, 0)});  // no reading yet: shown without a level
     assert(flow.out.size() == 1 && flow.out[0].percent == -1);
+    auto checksum = [](std::vector<BYTE> r) {
+        unsigned sum = 0;
+        for (int i = 0; i < 31; ++i) sum += r[i];
+        r[31] = (BYTE)sum;
+        return r;
+    };
+    auto power = [&](BYTE level, BYTE code) {
+        auto r = lf2(level, 1);
+        r[9] = 0x50; r[10] = 1; r[11] = code;
+        r[12] = level <= 5 ? 2 : level <= 20 ? 1 : 0;
+        return checksum(r);
+    };
+    for (BYTE level : {0, 5, 6, 20, 21, 100}) {
+        for (BYTE code : {0, 0x64, 0x65, 0x66}) {
+            flow = pollFlow({power(level, code)});
+            assert(flow.out.size() == 1 && flow.out[0].percent == level);
+            auto& status = flow.out[0];
+            assert(status.batteryBand == (level <= 5 ? BatteryBand::Critical :
+                   level <= 20 ? BatteryBand::Low : BatteryBand::Normal));
+            assert(status.chargeKnown == (code != 0));
+            assert(status.charging == (code == 0x64) && status.full == (code == 0x66));
+        }
+    }
+    // Fresh polls cannot inherit charging/full/band evidence from an earlier response.
+    for (auto r : {lf2(100, 1), lf2(0xFF, 0)}) {
+        flow = pollFlow({r});
+        assert(flow.out.size() == 1 && !flow.out[0].chargeKnown);
+        assert(!flow.out[0].charging && !flow.out[0].full);
+        assert(flow.out[0].batteryBand == BatteryBand::Unreported);
+    }
+    // Malformed or unsupported telemetry is ignored without classifying the receiver as stock.
+    for (int fault = 0; fault < 12; ++fault) {
+        auto r = power(50, 0x64);
+        if (fault == 0) r[9] = 0x51;
+        if (fault == 1) r[10] = 2;
+        if (fault == 2) r[11] = 1;
+        if (fault == 3) r[12] = 1;
+        if (fault == 4) r[13] = 1;
+        if (fault == 5) r[30] = 1;
+        if (fault == 6) { r[3] = 0xFF; r[4] = 0; }
+        if (fault == 7) r[8] = 2;
+        if (fault == 8) r[5] = 'X';
+        if (fault == 9) r[4] = 0;
+        if (fault == 10) r[3] = 101;
+        r = checksum(r);
+        if (fault == 11) r.resize(16);
+        assert(pollFlow({r}).out.empty() && writes == 2);
+        flow = pollFlow({lf2(50, 1)});
+        assert(flow.out.size() == 1 && !flow.out[0].chargeKnown && !flow.out[0].charging);
+        // Invalid telemetry followed by a valid response in the same read loop is accepted.
+        flow = pollFlow({r, power(5, 0x66)});
+        assert(flow.out.size() == 1 && flow.out[0].full && flow.out[0].percent == 5 && writes == 1);
+    }
     auto badSum = lf2(50, 1); badSum[31] ^= 1;
     assert(pollFlow({badSum}).out.empty());
     assert(pollFlow({lf2(50, 1)}, false).out.empty() && opens == 0);  // cable: not the receiver
+    // The full request echo also suppresses probes until the receiver is unplugged.
+    std::vector<BYTE> echo(32, 0); echo[0] = 0x20; echo[1] = 1; echo[31] = 0x21;
+    assert(pollFlow({echo}).out.empty() && writes == 1);
+    assert(pollFlow({power(50, 0x64)}).out.empty() && opens == 0);
+    pollFlow({}, false);
     // Stock firmware echoes the request without the LF2 signature: never a level, and not asked again.
     assert(pollFlow({{0x20, 1, 0, 73}}).out.empty() && writes == 1);
     assert(pollFlow({lf2(50, 1)}).out.empty() && opens == 0);
     pollFlow({}, false);  // receiver unplugged: the next one is asked again
     assert(pollFlow({lf2(50, 1)}).out.size() == 1);
+    // Bound paths are paired only with their physical receiver, never a cable
+    // sharing the product ID. These misses carry outcomes for presence retention.
+    flowVia.transportId = L"private-receiver-A";
+    flowRx.transportId = flowVia.transportId;
+    auto boundPoll = [&](std::deque<std::vector<BYTE>> input) {
+        opens = writes = 0; replies = input;
+        PollContext ctx; ctx.colls = {flowVia, flowRx}; PollSonix(ctx); return ctx;
+    };
+    flow = boundPoll({power(5, 0x66)});
+    assert(flow.out.size() == 1 && flow.out[0].rawReportPolicy);
+    assert(flow.out[0].outcome == BatteryOutcome::Reported && flow.out[0].reportTick > 0);
+    assert(!flow.out[0].reportUtc.empty() && flow.out[0].reportSeconds > 0);
+    assert(flow.out[0].full && flow.out[0].chargeKnown && flow.out[0].percent == 5);
+    const auto boundKey = flow.out[0].key;
+    assert(boundKey.find(L"private") == std::wstring::npos);
+    assert(flow.out[0].transportId == flowVia.transportId);
+    assert(!flow.out[0].cacheIdentity.empty() && flow.out[0].graceSec == 0);
+    flow = boundPoll({});
+    assert(flow.out.size() == 1 && flow.out[0].key == boundKey && writes == 2);
+    assert(flow.out[0].outcome == BatteryOutcome::NoResponse && !flow.out[0].asleep);
+    assert(flow.out[0].percent == -1 && !flow.out[0].chargeKnown && !flow.out[0].full);
+    assert(flow.out[0].reportTick == 0 && flow.out[0].reportUtc.empty());
+    flow = boundPoll({lf2(0xFF, 0)});
+    assert(flow.out.size() == 1 && flow.out[0].outcome == BatteryOutcome::Unavailable);
+    flow = boundPoll({badSum});
+    assert(flow.out.size() == 1 && flow.out[0].outcome == BatteryOutcome::InvalidResponse);
+    openOk = false;
+    flow = boundPoll({});
+    assert(flow.out.size() == 1 && flow.out[0].outcome == BatteryOutcome::QueryFailed && writes == 0);
+    openOk = true; writeOk = false;
+    flow = boundPoll({});
+    assert(flow.out.size() == 1 && flow.out[0].outcome == BatteryOutcome::QueryFailed && writes == 1);
+    writeOk = true;
+    flowRx.transportId = L"different-receiver";
+    assert(boundPoll({lf2(50, 1)}).out.empty() && opens == 0);
+    flowRx.transportId = flowVia.transportId;
+    auto cable = flowVia; cable.transportId = L"cable"; cable.path = L"cable-via";
+    replies = {lf2(50, 1)}; opens = writes = 0;
+    PollContext pair; pair.colls = {cable, flowVia, flowRx}; PollSonix(pair);
+    assert(pair.out.size() == 1 && openedPath == flowVia.path && opens == 1);
+    // Distinct receiver identities yield distinct public ordinal keys.
+    auto rx2 = flowRx; rx2.transportId = L"private-receiver-B"; rx2.path = L"rx2";
+    auto via2 = flowVia; via2.transportId = rx2.transportId; via2.path = L"via2";
+    replies = {lf2(40, 1), lf2(60, 1)};
+    PollContext two; two.colls = {flowVia, flowRx, via2, rx2}; PollSonix(two);
+    assert(two.out.size() == 2 && two.out[0].key != two.out[1].key);
+    assert(two.out[1].key.find(L"private") == std::wstring::npos);
+    {   // Moved to a non-removable port: no common container, but the same key as before.
+        auto rx3 = flowRx, via3 = flowVia;
+        rx3.transportId = L"path:rx3"; rx3.path = L"rx3";
+        via3.transportId = L"path:via3"; via3.path = L"via3";
+        replies = {lf2(50, 1)};
+        PollContext moved; moved.colls = {via3, rx3}; PollSonix(moved);
+        assert(moved.out.size() == 1 && moved.out[0].key == boundKey);
+    }
+    // Stock suppression survives polling and clears on removal of the collection.
+    assert(boundPoll({echo}).out.empty() && writes == 1);
+    assert(boundPoll({lf2(50, 1)}).out.empty() && opens == 0);
+    PollContext removed; PollSonix(removed);
+    assert(boundPoll({lf2(50, 1)}).out.size() == 1);
+    // Real timeout stubs charge the write and read waits against one budget.
+    consumeTimeout = true; waitedMs = 0;
+    const auto started = GetTickCount64();
+    flow = boundPoll({});
+    const auto elapsed = GetTickCount64() - started;
+    consumeTimeout = false;
+    assert(flow.out.size() == 1 && flow.out[0].outcome == BatteryOutcome::NoResponse);
+    assert(writes == 2 && waitedMs <= 4000 && elapsed < 4500);
     puts("SONiX driver tests passed (21 receiver IDs, RSQ and Galaxy100 interface filtering, Lofree Flow 2 LF2-v1, AJAZZ GET_DEVICE_INFO)");
 }
