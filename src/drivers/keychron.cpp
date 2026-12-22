@@ -362,6 +362,7 @@ void PollUltraLink(PollContext& ctx) {
 }
 
 constexpr USHORT kBm25 = 0xD062;
+constexpr USHORT kM6D060 = 0xD060;  // M6 on Link-KM D026, verified on hardware
 constexpr USHORT kM6InSlot = 0xD064;  // slot pid of the Keychron M6 / M6S
 
 // BM25 on its cable or the Link-KM (D026), or an M6 / M6S on the Link-KM (D026). The M6S sits in a D026
@@ -384,7 +385,8 @@ void PollBm25(PollContext& ctx) {
                 for (int off : {3, 8, 13}) {
                     const USHORT vid = (USHORT)(r[off] | (r[off + 1] << 8));
                     const USHORT model = (USHORT)(r[off + 2] | (r[off + 3] << 8));
-                    if (vid == 0x3434 && (model == kBm25 || model == kM6InSlot) && r[off + 4] == 1 && !mouse) mouse = model;
+                    if (vid == 0x3434 && (model == kBm25 || model == kM6InSlot || model == kM6D060) &&
+                        r[off + 4] == 1 && !mouse) mouse = model;
                 }
                 if (!mouse) continue;
             }
