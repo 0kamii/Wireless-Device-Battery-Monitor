@@ -312,6 +312,7 @@ Main taskbar = 主任务栏
 Every taskbar = 所有任务栏
 Lock position = 锁定位置
 Reset position = 重置位置
+Reset to default = 恢复默认
 
 # Alerts and device dashboard (PR #3946), G435 estimate (PR #632)
 Battery almost empty = 电池即将耗尽
@@ -526,16 +527,13 @@ Volume mixer = 音量混音器
 {app} volume: {percent}% = {app} 音量：{percent}%
 {app}: muted = {app}：已静音
 
-# Additional audio polling and dashboard phrases
-Read battery during audio = 播放音频时读取电量
-Waiting for a pause in the audio to read the battery = 等待音频暂停后读取电量
-Battery reads may briefly interrupt audio playback and the microphone. Enable reads during audio? = 读取电量可能会短暂中断音频播放和麦克风。是否允许在播放音频时读取电量？
+# Dashboard tabs, categories, table headers and drain rate
 BatteryHub Dashboard = BatteryHub 仪表盘
 BatteryHub  •  Dashboard = BatteryHub  •  仪表盘
 Overview = 概览
 Device Details = 设备详情
 Battery Comparison = 电量对比
-Charging History = 充电历史
+Charging History = 充电记录
 Mouse = 鼠标
 Headset = 耳机
 Keyboard = 键盘
@@ -543,14 +541,23 @@ Gamepad = 手柄
 Phone = 手机
 Date = 日期
 Start → End = 开始 → 结束
-Duration = 持续时间
+Duration = 时长
 Completed ✓ = 已完成 ✓
-Interrupted = 已中断
+Interrupted = 中断
 Category = 类别
-Drain Rate = 耗电速率
+Drain Rate = 耗电速度
 Est. Full Runtime = 预计满电续航
 Date & Time = 日期与时间
-Start → End Level = 起始电量 → 结束电量
+Start → End Level = 开始 → 结束电量
 Outcome = 结果
 {hr}%/hr (~{day}%/day) = {hr}%/小时（约 {day}%/天）
 ~{day}%/day = 约 {day}%/天
+
+# Device-specific options and remaining phrases
+Read battery during audio = 播放音频时读取电量
+Waiting for a pause in the audio to read the battery = 等待音频暂停后读取电量
+Battery reads may briefly interrupt audio playback and the microphone. Enable reads during audio? = 读取电量可能会短暂中断音频播放和麦克风。是否启用播放期间读取电量？
+Click a device to copy its info and open the request form = 点击设备可复制其信息并打开请求表单
+Tip: drag the widget to move it to any taskbar = 提示：拖动小组件可将其移动到任意任务栏
+Where you dragged it = 拖动到的位置
+({full}/{design} mWh) = （{full}/{design} mWh）
