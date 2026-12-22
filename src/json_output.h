@@ -34,6 +34,7 @@ inline std::string JsonEscape(const std::string& s) {
 inline const char* DeviceKindName(DeviceKind k) {
     switch (k) {
         case DeviceKind::Mouse:    return "mouse";
+        case DeviceKind::Touchpad: return "touchpad";
         case DeviceKind::Headset:  return "headset";
         case DeviceKind::Keyboard: return "keyboard";
         case DeviceKind::Gamepad:  return "gamepad";

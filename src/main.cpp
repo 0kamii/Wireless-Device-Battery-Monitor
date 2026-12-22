@@ -104,7 +104,7 @@ constexpr UINT MIXER_ICON_ID = 4;  // tray icon with the master volume; click: t
 enum MenuId : UINT {
     ID_REFRESH = 100, ID_AUTOSTART, ID_HIDE_LAST_KNOWN, ID_WIDGET_BACKGROUND, ID_EXIT, ID_SUPPORT, ID_REPORT,
     ID_BRAND_COLORS, ID_SHOW_DISCONNECTED, ID_RECORD_HISTORY, ID_DIM_SLEEPING,
-    ID_TRAY_WHEN_EMPTY, ID_MAKE_ROOM, ID_FAR_LEFT, ID_PERCENT_SIGN, ID_BEFORE_APPS, ID_CONNECTION_ICONS, ID_KEEP_MOUSE_LAST_KNOWN, ID_SHORT_RUNTIME_ALERT, ID_HOVER_CHART, ID_ANIMATE_CHARGING, ID_TRACK_SINCE, ID_TRACK_AWAKE, ID_TRACK_EMPTY, ID_RUNTIME_WIDGET, ID_MODE_MYFINDER, ID_IDLE_POLLING, ID_CHARGED_ALERT, ID_TIERED_ALERTS, ID_DASHBOARD, ID_REPORT_BUG, ID_AUTO_DETECT,
+    ID_TRAY_WHEN_EMPTY, ID_MAKE_ROOM, ID_FAR_LEFT, ID_PERCENT_SIGN, ID_LEVEL_BAR, ID_BEFORE_APPS, ID_CONNECTION_ICONS, ID_KEEP_MOUSE_LAST_KNOWN, ID_SHORT_RUNTIME_ALERT, ID_HOVER_CHART, ID_ANIMATE_CHARGING, ID_TRACK_SINCE, ID_TRACK_AWAKE, ID_TRACK_EMPTY, ID_RUNTIME_WIDGET, ID_MODE_MYFINDER, ID_IDLE_POLLING, ID_CHARGED_ALERT, ID_TIERED_ALERTS, ID_DASHBOARD, ID_REPORT_BUG, ID_AUTO_DETECT,
     ID_CLEAR_ALL_HISTORY, ID_RESET_ALERT_OVERRIDES,  // "Default battery alert" and "Clear all battery history"
     ID_PLACE_AUTO, ID_PLACE_TOP, ID_PLACE_TRAY, ID_PLACE_BOTTOM,  // "Position on a vertical taskbar"
     ID_STYLE_ICON, ID_STYLE_COMPACT_PERCENT, ID_STYLE_COMPACT_BAR, ID_STYLE_RING, ID_STYLE_TRAY_ICON, ID_STYLE_TRAY_PERCENT,  // "Battery style"
@@ -209,6 +209,7 @@ bool g_runtimeWidget = false;  // optionally show estimated remaining hours inst
 std::wstring g_widgetMonitor = L"all";  // which taskbars show the widget: "all", "main" or one monitor id
 bool g_widgetBackground = false;  // draw a plate behind the taskbar text (transparent taskbar themes)
 bool g_showPercentSign = true;  // include '%' in taskbar battery labels (menu option)
+bool g_showLevelBar = true;     // thin level bar under percentage in Icon style (menu option)
 widget::Style g_widgetStyle = widget::Style::Icon;  // "Battery style" on the taskbar; the fourth style, Tray, is !g_wantWidget
 bool g_connectionIcons = false;  // wireless mark for 2.4 GHz devices (menu option, PR #2277)
 bool g_makeRoom = true;      // step past other apps' taskbar widgets (menu option)
@@ -285,6 +286,7 @@ std::wstring UnsupportedReport(const DeviceStatus& status) {
     const wchar_t* kind = L"other";
     switch (status.kind) {
         case DeviceKind::Mouse: kind = L"mouse"; break;
+        case DeviceKind::Touchpad: kind = L"touchpad"; break;
         case DeviceKind::Keyboard: kind = L"keyboard"; break;
         case DeviceKind::Headset: kind = L"headset"; break;
         case DeviceKind::Gamepad: kind = L"controller"; break;
@@ -675,6 +677,8 @@ void SaveWidgetStyle(widget::Style style) {
 }
 bool LoadShowPercentSign() { return LoadBoolSetting(L"ShowPercentSign", true); }
 void SaveShowPercentSign(bool on) { SaveBoolSetting(L"ShowPercentSign", on); }
+bool LoadShowLevelBar() { return LoadBoolSetting(L"ShowLevelBar", true); }
+void SaveShowLevelBar(bool on) { SaveBoolSetting(L"ShowLevelBar", on); }
 bool LoadConnectionIcons() { return LoadBoolSetting(L"ConnectionIcons", false); }
 void SaveConnectionIcons(bool on) { SaveBoolSetting(L"ConnectionIcons", on); }
 widget::VerticalPlace LoadVerticalPlace() {
@@ -1464,10 +1468,11 @@ int KindOrder(DeviceKind k) {  // default order: headset first, then mouse, ...
     switch (k) {
         case DeviceKind::Headset:  return 0;
         case DeviceKind::Mouse:    return 1;
-        case DeviceKind::Keyboard: return 2;
-        case DeviceKind::Gamepad:  return 3;
-        case DeviceKind::Phone:    return 4;
-        default:                   return 5;
+        case DeviceKind::Touchpad: return 2;
+        case DeviceKind::Keyboard: return 3;
+        case DeviceKind::Gamepad:  return 4;
+        case DeviceKind::Phone:    return 5;
+        default:                   return 6;
     }
 }
 
@@ -2098,6 +2103,12 @@ void SetShowPercentSign(bool on) {
     g_showPercentSign = on;
     SaveShowPercentSign(on);
     widget::SetShowPercentSign(on);
+}
+
+void SetShowLevelBar(bool on) {
+    g_showLevelBar = on;
+    SaveShowLevelBar(on);
+    widget::SetShowLevelBar(on);
 }
 
 void SetMakeRoom(bool on) {
@@ -2917,6 +2928,9 @@ HMENU BuildMenu(MenuIcons& icons, MenuContext& ctx) {
     AppendMenuW(display, bgFlags, ID_WIDGET_BACKGROUND, T(L"Background behind taskbar text (for transparent taskbars)"));
     AppendMenuW(display, MF_STRING | (g_showPercentSign ? MF_CHECKED : 0) | (g_wantWidget ? 0 : MF_GRAYED), ID_PERCENT_SIGN,
                 T(L"Show percent sign (%)"));
+    AppendMenuW(display, MF_STRING | (g_showLevelBar ? MF_CHECKED : 0) |
+                    (g_wantWidget && g_widgetStyle == widget::Style::Icon ? 0 : MF_GRAYED),
+                ID_LEVEL_BAR, T(L"Show level bar under percentage"));
     AppendMenuW(display, MF_STRING | (g_animateCharging ? MF_CHECKED : 0) | (g_wantWidget ? 0 : MF_GRAYED), ID_ANIMATE_CHARGING,
                 T(L"Animate charging devices"));
     AppendMenuW(display, MF_STRING | (g_connectionIcons ? MF_CHECKED : 0) | (g_wantWidget ? 0 : MF_GRAYED), ID_CONNECTION_ICONS,
@@ -3235,6 +3249,7 @@ void RunMenuCommand(UINT cmd, const MenuContext& ctx) {
             break;
         case ID_BRAND_COLORS: SetBrandColors(!g_brandColors); break;
         case ID_PERCENT_SIGN: SetShowPercentSign(!g_showPercentSign); break;
+        case ID_LEVEL_BAR: SetShowLevelBar(!g_showLevelBar); break;
         case ID_CONNECTION_ICONS: SetConnectionIcons(!g_connectionIcons); break;
         case ID_MAKE_ROOM: SetMakeRoom(!g_makeRoom); break;
         case ID_PLACE_AUTO: SetWidgetPlace(widget::VerticalPlace::Auto); break;
@@ -3407,7 +3422,7 @@ bool KeepsMenuOpen(UINT id) {
         case ID_CHARGED_ALERT: case ID_TIERED_ALERTS: case ID_SHORT_RUNTIME_ALERT: case ID_HOVER_CHART:
         case ID_TRACK_SINCE: case ID_TRACK_AWAKE: case ID_TRACK_EMPTY: case ID_ANIMATE_CHARGING:
         case ID_RUNTIME_WIDGET: case ID_WIDGET_BACKGROUND: case ID_MONITOR_ALL: case ID_MONITOR_MAIN: case ID_BRAND_COLORS:
-        case ID_PERCENT_SIGN: case ID_CONNECTION_ICONS: case ID_MAKE_ROOM:
+        case ID_PERCENT_SIGN: case ID_LEVEL_BAR: case ID_CONNECTION_ICONS: case ID_MAKE_ROOM:
         case ID_PLACE_AUTO: case ID_PLACE_TOP: case ID_PLACE_TRAY: case ID_PLACE_BOTTOM: case ID_FAR_LEFT: case ID_BEFORE_APPS:
         case ID_AFTER_APPS: case ID_RING_CROWDED: case ID_DISPLAYFUSION:
         case ID_STYLE_ICON: case ID_STYLE_COMPACT_PERCENT: case ID_STYLE_COMPACT_BAR: case ID_STYLE_RING: case ID_STYLE_TRAY_ICON: case ID_STYLE_TRAY_PERCENT:
@@ -4316,6 +4331,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     g_pollIntervalMs = LoadPollSeconds() * 1000;
     g_showPercentSign = LoadShowPercentSign();
     widget::SetShowPercentSign(g_showPercentSign);
+    g_showLevelBar = LoadShowLevelBar();
+    widget::SetShowLevelBar(g_showLevelBar);
     g_connectionIcons = LoadConnectionIcons();
     widget::SetConnectionIcons(g_connectionIcons);
     g_verticalPlace = LoadVerticalPlace();

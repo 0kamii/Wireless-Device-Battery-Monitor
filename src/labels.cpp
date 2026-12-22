@@ -11,7 +11,7 @@ namespace {
 const wchar_t* const kSkip[] = {
     L"logitech", L"logi", L"razer", L"steelseries", L"corsair", L"hyperx", L"glorious", L"keychron", L"microsoft",
     L"sony", L"asus", L"lamzu", L"pulsar", L"zowie", L"rapoo", L"wireless", L"gaming", L"mouse", L"headset",
-    L"headphones", L"keyboard", L"controller", L"gamepad", L"receiver", L"bluetooth", L"usb",
+    L"headphones", L"keyboard", L"touchpad", L"trackpad", L"controller", L"gamepad", L"receiver", L"bluetooth", L"usb",
 };
 
 bool Skipped(const std::wstring& word) {

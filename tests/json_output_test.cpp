@@ -44,9 +44,13 @@ int main() {
     DeviceStatus mouse = s;
     mouse.kind = DeviceKind::Mouse;
     mouse.name = L"Mouse";
-    const std::string two = DevicesToJson({s, mouse});
+    DeviceStatus touchpad = s;
+    touchpad.kind = DeviceKind::Touchpad;
+    touchpad.name = L"Magic Trackpad";
+    const std::string two = DevicesToJson({s, mouse, touchpad});
     assert(two.find("\"kind\":\"headset\"") != std::string::npos);
     assert(two.find("\"kind\":\"mouse\"") != std::string::npos);
+    assert(two.find("\"kind\":\"touchpad\"") != std::string::npos);
     assert(two.find("},{") != std::string::npos);
 
     // A device behind its receiver answers on both nodes, so a driver can report it twice under one

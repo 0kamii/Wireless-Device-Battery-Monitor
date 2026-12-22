@@ -388,6 +388,7 @@ static bool Contains(const std::wstring& hay, const wchar_t* needle) {
 DeviceKind GuessKind(const std::wstring& name) {
     std::wstring n;
     for (wchar_t ch : name) n.push_back((wchar_t)towlower((wint_t)ch));
+    if (Contains(n, L"trackpad") || Contains(n, L"touchpad")) return DeviceKind::Touchpad;
     if (Contains(n, L"mouse") || Contains(n, L"mice") || Contains(n, L"trackball")) return DeviceKind::Mouse;
     if (Contains(n, L"keyboard") || Contains(n, L"keys")) return DeviceKind::Keyboard;
     if (Contains(n, L"controller") || Contains(n, L"gamepad") || Contains(n, L"xbox") ||
@@ -401,14 +402,17 @@ DeviceKind GuessKind(const std::wstring& name) {
 }
 
 DeviceKind KindFromCollections(const std::vector<HidColl>& all, USHORT vid, USHORT pid) {
-    bool mouse = false, pad = false, kbd = false;
+    bool touchpad = false, mouse = false, pad = false, kbd = false;
     for (const auto& c : all) {
-        if (c.vid != vid || c.pid != pid || (c.caps.UsagePage && c.caps.UsagePage != 0x01)) continue;
+        if (c.vid != vid || c.pid != pid) continue;
+        if (c.caps.UsagePage == 0x0D && c.caps.Usage == 0x05) { touchpad = true; continue; }
+        if (c.caps.UsagePage && c.caps.UsagePage != 0x01) continue;
         if (!c.caps.Usage) continue;
         mouse |= c.caps.Usage == 0x02;
         pad |= c.caps.Usage == 0x04 || c.caps.Usage == 0x05;
         kbd |= c.caps.Usage == 0x06;
     }
+    if (touchpad) return DeviceKind::Touchpad;
     if (mouse) return DeviceKind::Mouse;
     if (pad) return DeviceKind::Gamepad;
     if (kbd) return DeviceKind::Keyboard;

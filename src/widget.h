@@ -67,6 +67,8 @@ void RefreshAccent();
 void SetBackground(bool on);
 // Include '%' after numeric battery levels (kept across Create/Destroy).
 void SetShowPercentSign(bool on);
+// Draw a thin level bar under numeric levels in the Icon style (kept across Create/Destroy).
+void SetShowLevelBar(bool on);
 // How each device is drawn (kept across Create/Destroy):
 //  * Icon: icon + percentage in one row
 //  * CompactPercent: icon above the percentage (no level bar), narrower; only where the taskbar is tall

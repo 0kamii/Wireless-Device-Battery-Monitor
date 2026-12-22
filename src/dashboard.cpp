@@ -140,6 +140,7 @@ void DrawProgressBar(HDC dc, const RECT& r, int percent, COLORREF barColor, COLO
 std::wstring KindToString(DeviceKind k) {
     switch (k) {
         case DeviceKind::Mouse: return T(L"Mouse");
+        case DeviceKind::Touchpad: return T(L"Touchpad");
         case DeviceKind::Headset: return T(L"Headset");
         case DeviceKind::Keyboard: return T(L"Keyboard");
         case DeviceKind::Gamepad: return T(L"Gamepad");
@@ -152,6 +153,7 @@ std::wstring KindToString(DeviceKind k) {
 std::wstring KindIcon(DeviceKind k) {
     switch (k) {
         case DeviceKind::Mouse: return L"\U0001F5B1";      // Mouse
+        case DeviceKind::Touchpad: return L"\u25A2";       // Touchpad
         case DeviceKind::Headset: return L"\U0001F3A7";    // Headset
         case DeviceKind::Keyboard: return L"\u2328";       // Keyboard
         case DeviceKind::Gamepad: return L"\U0001F3AE";    // Gamepad

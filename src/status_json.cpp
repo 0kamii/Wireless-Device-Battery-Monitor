@@ -50,6 +50,7 @@ const char* KindId(DeviceKind kind) {
     switch (kind) {
         case DeviceKind::Headset:  return "headset";
         case DeviceKind::Mouse:    return "mouse";
+        case DeviceKind::Touchpad: return "touchpad";
         case DeviceKind::Keyboard: return "keyboard";
         case DeviceKind::Gamepad:  return "gamepad";
         case DeviceKind::Phone:    return "phone";

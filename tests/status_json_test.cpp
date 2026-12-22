@@ -21,6 +21,7 @@ bool Has(const std::string& hay, const std::string& needle) { return hay.find(ne
 void TestKinds() {
     assert(std::string(KindId(DeviceKind::Headset)) == "headset");
     assert(std::string(KindId(DeviceKind::Mouse)) == "mouse");
+    assert(std::string(KindId(DeviceKind::Touchpad)) == "touchpad");
     assert(std::string(KindId(DeviceKind::Keyboard)) == "keyboard");
     assert(std::string(KindId(DeviceKind::Gamepad)) == "gamepad");
     assert(std::string(KindId(DeviceKind::Phone)) == "phone");

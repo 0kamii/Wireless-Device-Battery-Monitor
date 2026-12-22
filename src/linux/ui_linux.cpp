@@ -886,6 +886,19 @@ void DrawDeviceKindIcon(cairo_t* cr, DeviceKind kind, double cx, double cy, doub
             cairo_stroke(cr);
             break;
         }
+        case DeviceKind::Touchpad: {
+            double w = size * 0.92, h = size * 0.70;
+            double left = cx - w * 0.5, top = cy - h * 0.5;
+            double splitY = top + h * 0.72;
+            DrawRoundedRect(cr, left, top, w, h, 3.0);
+            cairo_stroke(cr);
+            cairo_move_to(cr, left, splitY);
+            cairo_line_to(cr, left + w, splitY);
+            cairo_move_to(cr, cx, splitY);
+            cairo_line_to(cr, cx, top + h);
+            cairo_stroke(cr);
+            break;
+        }
         case DeviceKind::Keyboard: {
             double w = size * 0.96, h = size * 0.62;
             DrawRoundedRect(cr, cx - w * 0.5, cy - h * 0.5, w, h, 3.0);

@@ -294,6 +294,7 @@ DeviceKind GuessKind(const std::wstring& name) {
     std::wstring n = name;
     for (auto& ch : n) ch = towlower(ch);
     auto has = [&](const wchar_t* s) { return n.find(s) != std::wstring::npos; };
+    if (has(L"trackpad") || has(L"touchpad")) return DeviceKind::Touchpad;
     if (has(L"mouse") || has(L"mice") || has(L"trackball")) return DeviceKind::Mouse;
     if (has(L"keyboard") || has(L"keys")) return DeviceKind::Keyboard;
     if (has(L"controller") || has(L"gamepad") || has(L"xbox") || has(L"dualsense") || has(L"dualshock") || has(L"joy-con"))
@@ -305,13 +306,16 @@ DeviceKind GuessKind(const std::wstring& name) {
 }
 
 DeviceKind KindFromCollections(const std::vector<HidColl>& all, USHORT vid, USHORT pid) {
-    bool mouse = false, pad = false, kbd = false;
+    bool touchpad = false, mouse = false, pad = false, kbd = false;
     for (const auto& c : all) {
-        if (c.vid != vid || c.pid != pid || c.page() != 0x01) continue;
+        if (c.vid != vid || c.pid != pid) continue;
+        if (c.page() == 0x0D && c.usage() == 0x05) { touchpad = true; continue; }
+        if (c.page() != 0x01) continue;
         mouse |= c.usage() == 0x02;
         pad |= c.usage() == 0x04 || c.usage() == 0x05;
         kbd |= c.usage() == 0x06;
     }
+    if (touchpad) return DeviceKind::Touchpad;
     if (mouse) return DeviceKind::Mouse;
     if (pad) return DeviceKind::Gamepad;
     if (kbd) return DeviceKind::Keyboard;
