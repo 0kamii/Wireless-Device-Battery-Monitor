@@ -189,6 +189,8 @@ std::vector<DeviceStatus> PollAllDevices() {
     PollHyperX(ctx);
     PollLogitechG435(ctx);  // before the HID++ driver, which shares the vendor id
     PollLogitechG735(ctx);  // likewise
+    PollLogitechCenturion(ctx);  // likewise
+    PollLogitechG321(ctx);       // likewise
     PollAstro(ctx);
     PollLogitech(ctx);
     PollRazer(ctx);

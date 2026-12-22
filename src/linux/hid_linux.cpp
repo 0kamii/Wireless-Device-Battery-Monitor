@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <climits>
 #include <cwctype>
 #include <cstdio>
 #include <cstring>
@@ -322,6 +323,39 @@ bool HidDev::GetFeatureByte(BYTE reportId, BYTE& value) {
 // ---- helpers (same behaviour as the Windows backend) ------------------------------------------
 
 std::wstring HidProduct(const HidColl& c) { return c.product; }
+
+// Identifier of the physical device behind a hidraw node, the counterpart of the
+// Windows container id.  Interfaces of one USB receiver share the parent USB
+// device path; Bluetooth and other virtual HIDs have no USB parent to strip, so
+// their HID device path is used as is.
+std::wstring HidContainer(const std::wstring& path) {
+    std::string node = fs::path(WideToUtf8(path)).filename().string();
+    std::string sys = "/sys/class/hidraw/" + node + "/device";
+
+    char resolved[PATH_MAX];
+    if (realpath(sys.c_str(), resolved) == nullptr) {
+        return path;  // unknown: fall back to the node itself, still stable
+    }
+
+    // /sys/devices/.../usb1/1-1/1-1:1.0/0003:3554:FC0A.0001
+    //                          ^ interface: cut here, keep up to the USB device
+    std::string full = resolved;
+    std::string container = full;
+    size_t pos = 0;
+    while (pos < full.size()) {
+        size_t next = full.find('/', pos);
+        if (next == std::string::npos) next = full.size();
+        std::string comp = full.substr(pos, next - pos);
+        size_t colon = comp.find(':');
+        if (colon != std::string::npos && comp.find('.', colon) != std::string::npos) {
+            container = full.substr(0, pos);
+            if (!container.empty() && container.back() == '/') container.pop_back();
+            break;
+        }
+        pos = next + 1;
+    }
+    return Utf8ToWide(container);
+}
 
 std::wstring Hex4(USHORT v) {
     wchar_t b[8];
