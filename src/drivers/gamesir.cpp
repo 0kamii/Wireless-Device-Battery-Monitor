@@ -76,6 +76,8 @@ void PollCyclone3(PollContext& ctx, USHORT vid, USHORT pid) {
 // with 0F F2 (tested on hardware by a user). An unpaired
 // receiver streams report 12 followed by zeros only.
 bool IsG7Pro8k(USHORT pid) { return pid == 0x10C5 || pid == 0x10C6 || pid == 0x10B8; }
+// G7 Pro (not the 8K): the same collection (device requests, hardware untested).
+bool IsG7Pro(USHORT pid) { return pid == 0x1022 || pid == 0x6700 || pid == 0x6701; }
 
 }  // namespace
 
@@ -124,7 +126,7 @@ void PollGameSirCyclone(PollContext& ctx) {
             PollCyclone3(ctx, vid, pid);
             continue;
         }
-        const bool g7 = IsG7Pro8k(pid);
+        const bool g7 = IsG7Pro8k(pid) || IsG7Pro(pid);
         if (!IsCyclone2(pid) && !g7) continue;
         for (const HidColl* c : ctx.Find(vid, pid, [](const HidColl& c) { return c.page() == 0xFFF0 && c.usage() == 0x0040 && c.outLen() >= 3 && c.inLen() >= 37; })) {
             HidDev d;
@@ -142,9 +144,9 @@ void PollGameSirCyclone(PollContext& ctx) {
             if (!found) continue;
             DeviceStatus s;
             s.key = L"gamesir:" + Hex4(pid);
-            s.name = g7 ? L"GameSir G7 Pro 8K" : L"GameSir Cyclone 2";
+            s.name = IsG7Pro(pid) ? L"GameSir G7 Pro" : g7 ? L"GameSir G7 Pro 8K" : L"GameSir Cyclone 2";
             s.kind = DeviceKind::Gamepad;
-            s.via = g7 ? (pid == 0x10C5 ? L"USB cable" : L"2.4 GHz receiver") : L"2.4 GHz receiver or USB";
+            s.via = g7 && !IsG7Pro(pid) ? (pid == 0x10C5 ? L"USB cable" : L"2.4 GHz receiver") : L"2.4 GHz receiver or USB";
             s.percent = r[36];
             s.charging = g7 ? (r[35] & 1) != 0 : r[35] == 1;
             ctx.Add(s, vid, pid);

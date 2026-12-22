@@ -25,12 +25,16 @@ struct Model {
     USHORT vid, pid;
     const wchar_t* key;
     const wchar_t* name;
+    bool unproven = false;  // listed only once a status has been received
 };
 
 const Model kModels[] = {
     { 0x054C, 0x0D5E, L"sony:pulse3d", L"Sony PULSE 3D" },
     { 0x12BA, 0x0035, L"sony:gold-wireless", L"Sony Gold Wireless" },
     { 0x12BA, 0x0050, L"sony:platinum-wireless", L"Sony Platinum Wireless" },
+    // INZONE dongles that show the PULSE 3D collections (device requests, hardware untested).
+    { 0x054C, 0x0E4C, L"sony:inzone-h9-ps", L"Sony INZONE H9 / H7", true },
+    { 0x054C, 0x0EC0, L"sony:inzone-h5-ps", L"Sony INZONE H5", true },
 };
 constexpr size_t kCount = sizeof(kModels) / sizeof(kModels[0]);
 
@@ -129,6 +133,7 @@ void PollSonyPulse3d(PollContext& ctx) {
         DeviceStatus s;
         {
             std::lock_guard<std::mutex> lock(g_mutex);
+            if (m.unproven && !g_slots[i].haveStatus) continue;
             s.connected = g_slots[i].connected;
             s.percent = g_slots[i].level;
             s.charging = g_slots[i].charging;

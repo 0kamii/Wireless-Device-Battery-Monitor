@@ -595,6 +595,7 @@ void PollRazerHeadsets(PollContext& ctx) {
     // Modzeleczek/RazerNariBatteryLevel and BrimDeck (Apache-2.0, RazerHeadsets.cs);
     // the level comes in coarse steps (100 / 80 / 50 / 30 / 10). Untested here.
     PollRazerAvneraHeadset(ctx, 0x051C, L"Razer Nari", L"razer:nari:051c", 5);
+    PollRazerAvneraHeadset(ctx, 0x051A, L"Razer Nari Ultimate", L"razer:nari:051a", 5);  // same layout, untested
     PollBlackSharkV2Pro2023(ctx);
     PollBlackSharkV3X(ctx);
     for (USHORT pid : { (USHORT)0x0576, (USHORT)0x0577, (USHORT)0x0579, (USHORT)0x057A, (USHORT)0x0A4E,

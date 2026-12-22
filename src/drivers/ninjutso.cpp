@@ -5,6 +5,8 @@
 //    as in WebHID's returned DataView. On the cable the same query answers with [12] = 0 (tested on a
 //    Sora V2), so the mouse counts as connected there, as with the Sprime PM1 (see sprime.cpp).
 //    The "0 means 100%" rule is applied on the cable too; a full battery on the cable has not been captured yet.
+//    The Sora V2 8K (1915:AE8A, AE8C, AE12, AE14, AE16, device requests, untested) shows the same FFA0:0001
+//    collection. Which of its ids are cables is not known, so a set charging flag also counts as connected.
 //  * Ten / Ten Air (093A:EB01 receiver, 093A:E020 USB cable): NinjaForce (https://www.ninjaforce.co/)
 //    and https://github.com/DrStopor/ninjutso-battery-tray. Feature report 06 (16 bytes) on
 //    FF01:0001; commands 0x13 (online), 0x12 (battery %), 0x11 (charging), value at byte 8.
@@ -59,7 +61,8 @@ void PollTen(PollContext& ctx) {
 
 void PollNinjutso(PollContext& ctx) {
     constexpr USHORT vid = 0x1915, receiverPid = 0xAE1C, cablePid = 0xAE11;
-    for (USHORT pid : { receiverPid, cablePid }) {
+    for (USHORT pid : { receiverPid, cablePid, (USHORT)0xAE8A, (USHORT)0xAE8C, (USHORT)0xAE12, (USHORT)0xAE14, (USHORT)0xAE16 }) {
+        const bool is8k = pid != receiverPid && pid != cablePid;
         if (ctx.IsClaimed(vid, pid)) continue;
         bool cable = pid == cablePid;
         for (const HidColl* c : ctx.Find(vid, pid, [](const HidColl& c) {
@@ -80,14 +83,14 @@ void PollNinjutso(PollContext& ctx) {
                 std::vector<BYTE> r;
                 if (!d.GetFeature(0x05, r) || r.size() < 13 || r[0] != 0x05 || r[1] != 0x15 || r[9] > 100) continue;
                 answered = true;
-                s.connected = cable || r[12] != 0;
+                s.connected = cable || r[12] != 0 || (is8k && r[10] != 0);
                 s.percent = s.connected ? (r[9] == 0 ? 100 : r[9]) : -1;
                 s.charging = s.connected && r[10] != 0;
                 if (s.connected) break;
             }
             if (!answered) continue;
             s.key = L"ninjutso:" + Hex4(vid) + L":" + Hex4(pid);
-            s.name = L"Ninjutso Sora V2";
+            s.name = is8k ? L"Ninjutso Sora V2 8K" : L"Ninjutso Sora V2";
             s.kind = DeviceKind::Mouse;
             s.via = cable ? L"USB cable" : L"2.4 GHz receiver";
             ctx.Add(s, vid, pid);

@@ -141,6 +141,8 @@ void PollKoneProAir(PollContext& ctx) {
 // report 06 on FF03:FF00 (interface 2). Protocol from konexp docs/PROTOCOL-XP-AIR.md, confirmed on
 // hardware. The dongle answers 0c to every request until Swarm's link check ran; Swarm also writes
 // 4e ("software active") afterwards, which this driver does not send because it is not a read.
+// The Turtle Beach Kone XP Air dongle 10F5:5017 (issue #4984, confirmed on hardware) speaks the same protocol,
+// but its answers come late: the feature report holds an older reply for up to a second.
 bool XpAirRead(HidDev& d, BYTE target, BYTE cmd, BYTE op, std::vector<BYTE>& reply) {
     std::vector<BYTE> req(30, 0);
     req[0] = roccat_xp_air::kReportId;
@@ -174,6 +176,45 @@ bool XpAirLink(HidDev& d) {
         if (op == 0x05) linked = reply.size() > 13 && reply[13] == 0x01;
     }
     return linked;
+}
+
+// One request on the Turtle Beach dongle: reads until the reply to this command has arrived.
+bool XpAirReadLate(HidDev& d, BYTE target, BYTE cmd, BYTE op, std::vector<BYTE>& reply) {
+    if (!XpAirRead(d, target, cmd, op, reply)) return false;
+    const ULONGLONG end = GetTickCount64() + 1000;
+    while (reply[2] != cmd || reply[3] == 0) {
+        if (GetTickCount64() >= end) return false;
+        Sleep(25);
+        if (!d.GetFeature(roccat_xp_air::kReportId, reply) || reply.size() < 5) return false;
+    }
+    return true;
+}
+
+void PollKoneXpAirTurtleBeach(PollContext& ctx) {
+    constexpr USHORT vid = 0x10F5, pid = 0x5017;
+    if (ctx.IsClaimed(vid, pid)) return;
+    auto colls = ctx.Find(vid, pid, [](const HidColl& c) {
+        return c.page() == 0xFF03 && c.usage() == 0xFF00 && c.featLen() == 30;
+    });
+    if (colls.empty()) return;
+    HidDev d;
+    if (!d.Open(*colls[0]) && !d.OpenFeatureOnly(*colls[0])) return;
+    std::vector<BYTE> reply;
+    // Swarm's link check, as on the ROCCAT dongle; what it answers is not needed.
+    for (BYTE op : { (BYTE)0x04, (BYTE)0x05 }) XpAirReadLate(d, 0, 0x00, op, reply);
+    for (BYTE target : { (BYTE)1, (BYTE)0 }) {
+        DeviceStatus s;
+        if (!XpAirReadLate(d, target, roccat_xp_air::kCmdBattery, roccat_xp_air::kOpRead, reply) ||
+            !roccat_xp_air::ParseBatteryReply(reply, s.percent, s.charging))
+            continue;
+        s.key = L"turtlebeach:kone-xp-air";
+        s.name = L"Turtle Beach Kone XP Air";
+        s.kind = DeviceKind::Mouse;
+        s.via = L"2.4 GHz receiver";
+        s.graceSec = 1800;
+        ctx.Add(s, vid, pid);
+        return;
+    }
 }
 
 void PollKoneXpAir(PollContext& ctx) {
@@ -217,6 +258,7 @@ void PollKoneXpAir(PollContext& ctx) {
 void PollRoccat(PollContext& ctx) {
     PollKoneProAir(ctx);
     PollKoneXpAir(ctx);
+    PollKoneXpAirTurtleBeach(ctx);
     if (ctx.IsClaimed(kVid, kSynMaxAir)) return;
     auto colls = ctx.Find(kVid, kSynMaxAir, [](const HidColl& c) {
         return c.page() == 0xFF00 && c.usage() == 0x0001 && c.inLen() >= 64 && c.outLen() >= 64;

@@ -117,7 +117,7 @@ int main() {
     assert(ctx.out.size() == 1 && ctx.out[0].percent == -1 && ctx.out[0].asleep);
 
     // Exact matching: other product ids, other usages and the 9-byte FF1C collection are never opened.
-    ctx = Poll({ { Reply(80) } }, { Collection(0x01E4) });
+    ctx = Poll({ { Reply(80) } }, { Collection(0x01FF) });
     assert(opens == 0 && writes.empty() && ctx.out.empty());
     ctx = Poll({ { Reply(80) } }, { Collection(0x00EA, 0xFF1C, 0x0092, 9) });
     assert(opens == 0 && writes.empty() && ctx.out.empty());

@@ -375,6 +375,27 @@ void PollPulsar(PollContext& ctx) {
             break;
         }
     }
+    // 484D:1002 "Pulsar Dongle": the FO1 dongle's layout under another vendor id, so the same query on interface 3
+    // (device request, hardware untested).
+    if (!ctx.IsClaimed(0x484D, 0x1002)) {
+        for (const HidColl* c : ctx.Find(0x484D, 0x1002, [](const HidColl& c) {
+                 return c.iface == 3 && c.page() == 0xFFFF && c.usage() == 0x0001 && c.inLen() == 65 &&
+                        c.outLen() == 65 && c.featLen() == 65;
+             })) {
+            HidDev d;
+            int pct = -1;
+            if (!d.OpenFeatureOnly(*c) || ReadBattery(d, pct) != Reply::Battery || pct < 1) continue;
+            DeviceStatus s;
+            s.key = L"pulsar:484D:1002";
+            s.name = L"Pulsar wireless mouse";
+            s.kind = DeviceKind::Mouse;
+            s.via = L"2.4 GHz receiver";
+            s.percent = pct;
+            s.graceSec = 1800;
+            ctx.Add(s, 0x484D, 0x1002);
+            break;
+        }
+    }
     for (auto it = g_b4Devices.begin(); it != g_b4Devices.end();)
         it = presentB4Devices.count(it->first) ? std::next(it) : g_b4Devices.erase(it);
 

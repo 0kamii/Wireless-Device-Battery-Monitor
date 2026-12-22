@@ -12,6 +12,9 @@
 //  * VT3 Pro Max (receiver 24AE:1244, issue #2258): same passive seven-byte BB B0
 //    status reports on FF00:0002. Source: https://github.com/zbndev/rapoo_battery
 // Legacy BB semantics are restricted to known product IDs; other Telink firmware differs.
+//  * VT9 PRO receiver 24AE:1205 (issue #4287, captured by its owner: BB B0 41 40 06 01 28 = 40 %). 1211, 1214,
+//    1227, 1230, 1231, 1235, 1213, 1845, 184B and 1861 come from device requests with the same 7-byte FF00:0002 collection; they are
+//    only listened to and a frame must pass every check. Untested.
 //  * VT3 Max Gen 2 receiver 1417 on another firmware revision (issue #1396) exposes a 13-byte
 //    FF00:0002 collection. Rapoo Hub's VT_nrf54L decoder reads report 07 at any length and only
 //    takes the optional fields when present, so state/percent at bytes 7/8 still fit; the mouse
@@ -53,6 +56,8 @@ const Model kModels[] = {
     // Receivers without a known cable id: the receiver is the identity.
     { 0x185A, 0x185A, L"Rapoo VT9 PRO" },
     { 0x1200, 0x1200, L"Rapoo VT9 Air" },
+    { 0x1205, 0x1205, L"Rapoo VT9 PRO" },
+    { 0x1211, 0x1211, L"Rapoo VT9 PRO" },
 };
 
 const Model* FindModel(USHORT pid) {
@@ -69,7 +74,10 @@ bool IsLegacyVT3Pro(USHORT pid) {
            // VT9 PRO on its older 1K receiver: BB B0 42 40 06 01 LL every ~3 s (level matched Rapoo's software at
            // 21 % and 37 % on a user's mouse); the VT9 Air's 1200 sends the same frame (mouse_tool,
            // github.com/wjyugutou/mouse_tool, native/src/devices/vt9_air.rs).
-           pid == 0x185A || pid == 0x1200;
+           pid == 0x185A || pid == 0x1200 || pid == 0x1205 ||
+           // device requests with the same collection (untested)
+           pid == 0x1211 || pid == 0x1214 || pid == 0x1227 || pid == 0x1230 || pid == 0x1231 || pid == 0x1235 ||
+           pid == 0x1213 || pid == 0x1845 || pid == 0x184B || pid == 0x1861;
 }
 
 // Keep open handles between polls (like PollXenta) so Windows buffers passive status reports
@@ -185,10 +193,20 @@ void PollRapoo(PollContext& ctx) {
     //   SetFeature  00 | 80 01 00 00 00 00 00 7E   (interface 2, FF02:0001; 7E = FF - (80 + 01))
     //   Input       06 56 PP 00 00 00 00 00        (interface 1, FF01:0001; PP = level 0..100 %)
     // From a USB capture of Rapoo's software and live readings on a VT3SE. Only this read is sent; no reply = asleep or off.
-    constexpr USHORT kVt3se = 0x189F;
-    if (!ctx.IsClaimed(0x24AE, kVt3se)) {
-        auto inputs = ctx.Find(0x24AE, kVt3se, [](const HidColl& c) { return c.page() == 0xFF01 && c.usage() == 0x0001 && c.inLen() >= 8; });
-        auto triggers = ctx.Find(0x24AE, kVt3se, [](const HidColl& c) { return c.page() == 0xFF02 && c.usage() == 0x0001 && c.featLen() == 9; });
+    // The other ids have the same two collections (device requests, hardware untested).
+    struct Asked { USHORT vid, pid; const wchar_t* key; const wchar_t* name; };
+    static const Asked kAsked[] = {
+        { 0x24AE, 0x189F, L"rapoo:vt3se", L"Rapoo VT3SE" },
+        { 0x24AE, 0x189E, L"rapoo:189E", L"Rapoo VT9SE PLUS" },
+        { 0x24AE, 0x1856, L"rapoo:1856", L"Rapoo wireless mouse" },
+        { 0x24AE, 0x1869, L"rapoo:1869", L"Rapoo wireless mouse" },
+        { 0x1956, 0x3001, L"rapoo:1956:3001", L"Wireless gaming mouse" },
+    };
+    for (const Asked& asked : kAsked) {
+        const USHORT vid = asked.vid, pid = asked.pid;
+        if (ctx.IsClaimed(vid, pid)) continue;
+        auto inputs = ctx.Find(vid, pid, [](const HidColl& c) { return c.page() == 0xFF01 && c.usage() == 0x0001 && c.inLen() >= 8; });
+        auto triggers = ctx.Find(vid, pid, [](const HidColl& c) { return c.page() == 0xFF02 && c.usage() == 0x0001 && c.featLen() == 9; });
         int percent = -1;
         for (const HidColl* in : inputs) {
             for (const HidColl* tr : triggers) {
@@ -210,13 +228,13 @@ void PollRapoo(PollContext& ctx) {
         }
         if (percent >= 0) {
             DeviceStatus s;
-            s.key = L"rapoo:vt3se";
-            s.name = L"Rapoo VT3SE";
+            s.key = asked.key;
+            s.name = asked.name;
             s.kind = DeviceKind::Mouse;
             s.via = L"2.4 GHz receiver";
             s.percent = percent;
             s.graceSec = 1800;
-            ctx.Add(s, 0x24AE, kVt3se);
+            ctx.Add(s, vid, pid);
         }
     }
 }

@@ -3,6 +3,9 @@
 // CHERRY MX-LP 2.1 Compact Wireless uses the same query on its 2.4 GHz dongle (046A:01B7)
 // and USB cable (046A:01B2).
 //
+// The PIXIU 75 receiver (01E4) is the one BatteryWatch verified. The other dongles and cables in kModels come from
+// device requests that show the same FF1C:0092 64-byte collection; not tested on hardware.
+//
 // Both expose a 64-byte vendor channel on usage page FF1C, usage 0092 (a second FF1C:0092
 // collection with 9-byte reports is not used). The framing and the battery command come from the
 // community tool B1Chat/BatteryWatch (MIT), which verified them on the CHERRY PIXIU 75 receiver
@@ -36,6 +39,17 @@ struct Model {
 constexpr Model kModels[] = {
     { L"cherry:mx30s", L"CHERRY MX 3.0S Wireless", 0x00EA, 0x00E3 },
     { L"cherry:mxlp21", L"CHERRY MX-LP 2.1 Compact Wireless", 0x01B7, 0x01B2 },
+    { L"cherry:pixiu75", L"CHERRY PIXIU 75", 0x01E4, 0 },
+    { L"cherry:pixiu75p", L"CHERRY PIXIU 75 Pokemon", 0x01F9, 0 },
+    { L"cherry:pixiu98", L"CHERRY PIXIU 98", 0x01E8, 0 },
+    { L"cherry:mx83", L"CHERRY MX 8.3", 0x01DB, 0x01DA },
+    { L"cherry:mx82", L"CHERRY MX 8.2 TKL Wireless", 0x00EC, 0x00E5 },
+    { L"cherry:mx82xaga", L"CHERRY MX 8.2 Xaga TKL Wireless", 0x01C3, 0x01C2 },
+    { L"cherry:mx20s", L"CHERRY MX 2.0S Wireless", 0x01AC, 0 },
+    { L"cherry:mx20spro", L"CHERRY MX 2.0S Pro", 0x01E0, 0 },
+    { L"cherry:mx30sp", L"CHERRY MX 3.0S Pokemon", 0x01CF, 0x01CE },
+    { L"cherry:mx30spro", L"CHERRY MX 3.0S Pro RGB Wireless", 0x0305, 0 },
+    { L"cherry:mx101", L"CHERRY MX 10.1", 0x01F1, 0 },
 };
 
 struct Transport {

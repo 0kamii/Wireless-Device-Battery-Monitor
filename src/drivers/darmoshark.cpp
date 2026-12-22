@@ -98,6 +98,8 @@ void PollDarmoshark(PollContext& ctx) {
 // usage page FF0A, 64-byte reports without a report id. All 64 bytes of a frame sum to 0xA1 (mod 256).
 //   Request  [41][00][81][01] 0 ... [csum]
 //   Reply    [41][00][8C][01][..][..][percent] ...
+// The M3 Pro Max on the same 1915:0723 receiver answers with 8E instead of 8C and the level in the same byte
+// (issue #4422, confirmed on hardware).
 namespace {
 constexpr USHORT kNrfVid = 0x1915;
 constexpr USHORT kNrfReceiver = 0x0723;
@@ -113,7 +115,7 @@ BYTE NrfChecksum(const std::vector<BYTE>& frame) {
 
 // op 0x41 asks over a receiver, 0x01 on the M3 PRO's own cable (072D), whose reply has not been seen to carry
 // the trailing checksum (as read off Darmoshark's software in a USB capture). reply[5] != 0 = charging.
-bool NrfReadBattery(HidDev& device, int& percent, bool& charging, BYTE op = 0x41) {
+bool NrfReadBattery(HidDev& device, int& percent, bool& charging, BYTE op = 0x41, BYTE* replyType = nullptr) {
     std::vector<BYTE> request(kNrfFrame + 1, 0);  // [0] = report id 0
     request[1] = op;
     request[3] = 0x81;
@@ -128,11 +130,13 @@ bool NrfReadBattery(HidDev& device, int& percent, bool& charging, BYTE op = 0x41
     for (auto now = GetTickCount64(); now < deadline; now = GetTickCount64()) {
         const auto waitMs = static_cast<int>((std::min)(100ULL, deadline - now));
         if (device.Read(reply, waitMs) < static_cast<int>(kNrfFrame)) continue;
-        if (reply[0] != op || reply[2] != 0x8C || reply[3] != 0x01) continue;
+        if (reply[0] != op || reply[3] != 0x01) continue;
+        if (reply[2] != 0x8C && !(op == 0x41 && reply[2] == 0x8E)) continue;
         if (op == 0x41 && reply[kNrfFrame - 1] != NrfChecksum(reply)) continue;
         if (reply[6] > 100 || (op == 0x01 && reply[6] == 0)) continue;
         percent = reply[6];
         charging = reply[5] != 0;
+        if (replyType) *replyType = reply[2];
         return true;
     }
     return false;
@@ -206,6 +210,12 @@ bool LauncherReadBattery(const HidColl& collection, int& percent, bool& charging
     return true;
 }
 
+bool DarmosharkNrfQuery(const HidColl& collection, int& percent) {
+    HidDev device;
+    bool charging = false;  // not verified on the receivers this is used for
+    return device.Open(collection) && NrfReadBattery(device, percent, charging);
+}
+
 void PollDarmosharkNrf(PollContext& ctx) {
     // M3S Pro on the Nordic 1K receiver (0723, interface 3), and the M3 PRO on its receivers 0725 / 0734 and its
     // USB cable 072D, which share one entry (the cable is asked first and claims the receivers).
@@ -219,11 +229,13 @@ void PollDarmosharkNrf(PollContext& ctx) {
             HidDev device;
             int percent = 0;
             bool charging = false;
-            if (!device.Open(*coll) || !NrfReadBattery(device, percent, charging, l.op)) continue;
+            BYTE replyType = 0;
+            if (!device.Open(*coll) || !NrfReadBattery(device, percent, charging, l.op, &replyType)) continue;
+            const bool m3ProMax = !l.m3pro && replyType == 0x8E;
 
             DeviceStatus status;
             status.key = l.m3pro ? L"darmoshark:m3pro" : L"darmoshark:" + Hex4(kNrfVid) + L":" + Hex4(kNrfReceiver);
-            status.name = l.m3pro ? L"Darmoshark M3 PRO" : L"Darmoshark M3S Pro";
+            status.name = l.m3pro ? L"Darmoshark M3 PRO" : m3ProMax ? L"Darmoshark M3 Pro Max" : L"Darmoshark M3S Pro";
             status.kind = DeviceKind::Mouse;
             status.via = l.op == 0x01 ? L"USB cable" : L"2.4 GHz receiver";
             status.percent = percent;

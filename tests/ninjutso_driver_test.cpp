@@ -163,7 +163,7 @@ int main() {
     auto otherVendor = Collection(), otherProduct = Collection(), otherPage = Collection();
     auto otherUsage = Collection(), shortReport = Collection();
     otherVendor.vid = 0x1234;
-    otherProduct.pid = 0xAE8C;  // 8K receiver is outside the verified scope
+    otherProduct.pid = 0xAEFF;  // not a known Ninjutso id
     otherPage.caps.UsagePage = 1;
     otherUsage.caps.Usage = 2;
     shortReport.caps.FeatureReportByteLength = 31;

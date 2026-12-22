@@ -34,6 +34,8 @@ struct CorsairCompxModel { USHORT pid; const wchar_t* name; };
 const CorsairCompxModel kCorsairCompxModels[] = {
     { 0x2B2A, L"Corsair Sabre V2 Pro Ultralight" },
     { 0x2B34, L"Corsair Sabre v2 PRO WIRELESS MG" },  // device request #2563, untested
+    { 0x2B35, L"Corsair Sabre v2 PRO WIRELESS CF" },  // device request, untested
+    { 0x2B28, L"Corsair Sabre v2 Pro Ultralight" },   // device request, untested
 };
 const CorsairCompxModel* FindCorsairCompxModel(USHORT pid) {
     for (const auto& m : kCorsairCompxModels) if (m.pid == pid) return &m;

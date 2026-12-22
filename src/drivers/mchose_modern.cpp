@@ -47,7 +47,9 @@ const Target kTargets[] = {
     { 0x1016, L"2.4 GHz receiver" },
     { 0x102C, L"2.4 GHz receiver" },
     { 0x102D, L"2.4 GHz receiver" },
+    { 0x101D, L"2.4 GHz receiver" },  // V7 Pro (device request, hardware untested)
     { 0x4028, L"USB cable" },
+    { 0x4031, L"USB cable" },  // A7 V3 Pro (issue #5081)
     { 0x1015, L"2.4 GHz receiver", true },
 };
 

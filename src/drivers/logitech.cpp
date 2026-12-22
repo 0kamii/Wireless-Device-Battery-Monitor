@@ -31,6 +31,11 @@ constexpr BYTE kSwId = 0x0D;  // our software id; replies to other apps (G HUB, 
 // answers the ping on index 0xFF (it has no battery feature) and the mouse is on index 1.
 // 046D:C54F = PRO X3 SUPERSTRIKE dongle (Solaar PR #3352, "PASSTHROUGH_DONGLE_IDS").
 bool IsPassthroughDongle(USHORT pid) { return pid == 0xC54F; }
+// X3 SUPERSTRIKE, G305 X and Alto Keys on the cable: HID++ on the same FF43:0301 / 0302 collections, addressed as
+// any other cabled device (device requests, hardware untested).
+bool HasPassthroughCollections(USHORT pid) {
+    return IsPassthroughDongle(pid) || pid == 0xC0A9 || pid == 0xC0A4 || pid == 0xC36D;
+}
 
 class Hidpp {
 public:
@@ -445,7 +450,7 @@ bool PollLogitechDevice(PollContext& ctx, USHORT pid, const std::vector<const Hi
 
 void PollLogitech(PollContext& ctx) {
     for (auto [vid, pid] : ctx.Products(0x046D)) {
-        const bool passthrough = IsPassthroughDongle(pid);
+        const bool passthrough = HasPassthroughCollections(pid);
         // The SUPERSTRIKE receiver exposes HID++ on FF43:0301 (short) and FF43:0302 (long).
         auto allShorts = ctx.Find(vid, pid, [passthrough](const HidColl& c) {
             return c.outLen() == 7 &&

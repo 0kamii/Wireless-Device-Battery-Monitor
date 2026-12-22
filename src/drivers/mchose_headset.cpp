@@ -1,6 +1,6 @@
 // MCHOSE wireless headsets on the "MC" protocol (VID 3837). Currently supports the MCHOSE V9 Pro 2
 // (2.4 GHz dongle 3837:6011) on vendor collection FF07:0222 (report ID 0x55, 63-byte input/output reports).
-// The MCHOSE R9 (3837:6013) uses the same protocol in M HUB but is not enabled here because it is untested.
+// The MCHOSE R9 (3837:6013) uses the same protocol in M HUB and has the same collection; hardware untested.
 //
 // Protocol from MCHOSE's own M HUB driver (cdn.mchose.com.cn customPage bundle: buildMCFrame,
 // createReadBatteryCommand, parseBatteryResponse; MC_HEADSET_REPORT_ID = 85), verified on a V9 Pro 2:
@@ -15,7 +15,7 @@
 namespace {
 
 constexpr USHORT kMchoseVid = 0x3837;
-constexpr USHORT kV9Pro2Pid = 0x6011;
+constexpr USHORT kV9Pro2Pid = 0x6011, kR9Pid = 0x6013;
 constexpr BYTE kReportId = 0x55;
 constexpr BYTE kStart = 0xAA;
 constexpr BYTE kVersion = 0x01;
@@ -71,8 +71,9 @@ Reply QueryV9Pro2(const HidColl& c, int& percent, bool& charging) {
 }  // namespace
 
 void PollMchoseHeadset(PollContext& ctx) {
-    if (ctx.IsClaimed(kMchoseVid, kV9Pro2Pid)) return;
-    for (const HidColl* c : ctx.Find(kMchoseVid, kV9Pro2Pid, [](const HidColl& c) {
+    for (USHORT pid : { kV9Pro2Pid, kR9Pid }) {
+    if (ctx.IsClaimed(kMchoseVid, pid)) continue;
+    for (const HidColl* c : ctx.Find(kMchoseVid, pid, [](const HidColl& c) {
              return c.page() == 0xFF07 && c.usage() == 0x0222 && c.outLen() >= 64 && c.inLen() >= 64;
          })) {
         int pct = -1;
@@ -81,9 +82,9 @@ void PollMchoseHeadset(PollContext& ctx) {
         if (got == Reply::None) continue;
 
         DeviceStatus s;
-        s.key = L"mchose:v9pro2";
+        s.key = pid == kR9Pid ? L"mchose:r9" : L"mchose:v9pro2";
         s.name = HidProduct(*c);
-        if (s.name.empty()) s.name = L"MCHOSE V9 Pro 2";
+        if (s.name.empty()) s.name = pid == kR9Pid ? L"MCHOSE R9" : L"MCHOSE V9 Pro 2";
         s.kind = DeviceKind::Headset;
         s.via = L"2.4 GHz receiver";
         if (got == Reply::Off) {
@@ -93,7 +94,8 @@ void PollMchoseHeadset(PollContext& ctx) {
             s.charging = chg;
         }
         s.graceSec = 1800;
-        ctx.Add(s, kMchoseVid, kV9Pro2Pid);
+        ctx.Add(s, kMchoseVid, pid);
         break;
+    }
     }
 }

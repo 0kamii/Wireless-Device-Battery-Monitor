@@ -27,10 +27,15 @@ const USHORT kVid = 0x5253;
 const USHORT kVidRealtek = 0x3837;
 // 3837 dongle PIDs seen in the wild; kept explicit so keyboards and the G3 V2 on the same vendor
 // id are never probed with this protocol.
-const USHORT kRealtekPids[] = { 0x100C, 0x100B, 0x100A, 0x1009, 0x1001, 0x1012 };
+const USHORT kRealtekPids[] = { 0x100C, 0x100B, 0x100A, 0x1009, 0x1001, 0x1012,
+    // The mice themselves on the cable, same collection (device requests, hardware untested): A7X Ultra,
+    // A7 V2 Ultra+, AX5 V2.
+    0x4011, 0x4021, 0x4010 };
+bool IsRealtekCable(USHORT vid, USHORT pid) { return vid == kVidRealtek && (pid & 0xFF00) == 0x4000; }
 // A5 V2 Ultra switches USB identities when plugged in. Keep the receiver key
 // for tray preferences and battery history. Do not probe other 41E4 products.
-constexpr USHORT kCableVid = 0x41E4, kCablePid = 0x1101, kA5Receiver = 0x100C;
+// 1102 is requested under the same product name (untested).
+constexpr USHORT kCableVid = 0x41E4, kCablePids[] = { 0x1101, 0x1102 }, kA5Receiver = 0x100C;
 const BYTE kCmdStatus = 0x06;
 // Feature reports, in the order they are tried. Some receivers answer on the family's short report 11
 // instead of 12 (same bytes): HaloBattery (MIT, providers/mchose.py, M7 Ultra on 5253:1020) and MouseDock
@@ -70,7 +75,7 @@ int ParseStatus(const std::vector<BYTE>& r, BYTE report, USHORT vid, USHORT pid,
 
 void PollProduct(PollContext& ctx, USHORT vid, USHORT pid) {
     for (const HidColl* c : ctx.Find(vid, pid, [](const HidColl& c) { return c.page() == 0xFF01 && c.usage() == 0x0001 && c.featLen() >= 65; })) {
-        const bool cable = vid == kCableVid && pid == kCablePid;
+        const bool cable = vid == kCableVid;
         if (cable && HidProduct(*c) != L"MCHOSE A5 V2 Ultra") continue;
         HidDev d;
         if (!d.OpenFeatureOnly(*c)) continue;
@@ -100,7 +105,7 @@ void PollProduct(PollContext& ctx, USHORT vid, USHORT pid) {
         if (state == 1) {
             s.percent = Clamp100(level);
             s.charging = charging != 0;
-            s.via = cable || (flags == 0 && charging) ? L"USB cable" : L"2.4 GHz receiver";
+            s.via = cable || IsRealtekCable(vid, pid) || (flags == 0 && charging) ? L"USB cable" : L"2.4 GHz receiver";
         } else {
             s.asleep = true;
             s.via = L"2.4 GHz receiver";
@@ -116,9 +121,10 @@ void PollMchose(PollContext& ctx) {
     for (auto [vid, pid] : ctx.Products(kVid)) {
         PollProduct(ctx, vid, pid);
     }
-    if (!ctx.IsClaimed(kCableVid, kCablePid)) {
-        PollProduct(ctx, kCableVid, kCablePid);
-        if (ctx.IsClaimed(kCableVid, kCablePid)) ctx.Claim(kVidRealtek, kA5Receiver);
+    for (USHORT cablePid : kCablePids) {
+        if (ctx.IsClaimed(kCableVid, cablePid)) continue;
+        PollProduct(ctx, kCableVid, cablePid);
+        if (ctx.IsClaimed(kCableVid, cablePid)) ctx.Claim(kVidRealtek, kA5Receiver);
     }
     for (USHORT pid : kRealtekPids) {
         if (ctx.IsClaimed(kVidRealtek, pid)) continue;
@@ -133,7 +139,8 @@ void PollMchose(PollContext& ctx) {
             for (auto& ch : n) ch = (wchar_t)towlower(ch);
             while (!n.empty() && n.back() == L' ') n.pop_back();
             while (!n.empty() && n.front() == L' ') n.erase(n.begin());
-            if (n == L"a5 ultra" || n == L"mchose a5 ultra") PollProduct(ctx, kA5UltraVid, kA5UltraPid);
+            // "G3 Mouse" on the same id answers the same frames (issue #4378, confirmed on hardware).
+            if (n == L"a5 ultra" || n == L"mchose a5 ultra" || n == L"g3 mouse") PollProduct(ctx, kA5UltraVid, kA5UltraPid);
         }
     }
 }

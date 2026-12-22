@@ -30,6 +30,9 @@
 // level is therefore left unset while charging, as on the SC580, so the tray keeps the last real
 // level with the charging mark. Measured on a G98 V2 by its owner (2026-12-10); the receiver pushes
 // a 0x0A status frame on plug-in and unplug, which Exchange already ignores.
+// 3837:201B (MCHOSE G87 V2), 258A:01BB (MCHOSE Z75S) and 258A:0150 / 0148 / 0233 (Royal Kludge RK-S98, RK-M75 and
+// X98) come from device requests with the same FF02:0002 20/20 collection. M HUB's table already holds the model
+// codes of the two MCHOSE keyboards. Untested on hardware; only that exact collection is asked.
 // AULA protocol from github.com/PyFlat/Device-Battery-Info (PR 6), github.com/deepan-alve/womier-l65-linux
 // (windows/l65w.ps1) and github.com/ushineko/sanshoku issue 36.
 // MCHOSE receiver ids, model codes and frames from the official M HUB web driver
@@ -86,12 +89,36 @@ namespace {
 struct Receiver {
     USHORT vid, pid;
 };
-const Receiver kReceivers[] = { { 0x3554, 0xFA09 }, { 0x3554, 0xFB40 }, { 0x41E4, 0x2001 }, { 0x41E4, 0x2004 }, { 0x05AC, 0x024F }, { 0x3554, 0xFA08 } };
+const Receiver kReceivers[] = { { 0x3554, 0xFA09 }, { 0x3554, 0xFB40 }, { 0x41E4, 0x2001 }, { 0x41E4, 0x2004 }, { 0x05AC, 0x024F }, { 0x3554, 0xFA08 }, { 0x3837, 0x201B }, { 0x258A, 0x01BB }, { 0x258A, 0x0150 }, { 0x258A, 0x0148 }, { 0x258A, 0x0233 }, { 0x258A, 0x01E4 }, { 0x379A, 0xA009 }, { 0x379A, 0xA006 } };
+
+// Names for receivers whose keyboard the device request names.
+struct ReceiverName {
+    USHORT vid, pid;
+    const wchar_t* name;
+};
+const ReceiverName kReceiverNames[] = {
+    { 0x3837, 0x201B, L"MCHOSE G87 V2" },
+    { 0x258A, 0x01BB, L"MCHOSE Z75S" },
+    { 0x258A, 0x0150, L"Royal Kludge RK-S98" },
+    { 0x258A, 0x0148, L"Royal Kludge RK-M75" },
+    { 0x258A, 0x0233, L"Wireless keyboard" },
+    { 0x258A, 0x01E4, L"LORGAR KBP70TKLW" },
+    { 0x379A, 0xA009, L"HELLYBERRY HK75PW" },
+    { 0x379A, 0xA006, L"HELLYBERRY HK75WL" },
+};
+
+const wchar_t* RequestedName(USHORT vid, USHORT pid) {
+    for (const ReceiverName& r : kReceiverNames)
+        if (r.vid == vid && r.pid == pid) return r.name;
+    return nullptr;
+}
 
 // 05AC:024F is shared with the SONiX dongles (sonix.cpp), so only the MCHOSE layout is accepted there.
 bool IsAppleId(USHORT vid, USHORT pid) { return vid == 0x05AC && pid == 0x024F; }
 
 bool IsByCollection(const HidColl& c) {
+    if (c.vid == 0x3837 || c.vid == 0x258A || c.vid == 0x379A)
+        return c.page() == 0xFF02 && c.usage() == 0x0002 && c.inLen() == 20 && c.outLen() == 20;
     if (!IsAppleId(c.vid, c.pid))
         return (c.page() == 0xFF02 || c.page() == 0xFF04) && c.usage() == 0x0002 && c.outLen() >= 20 && c.inLen() >= 20;
     return c.iface == 1 && c.page() == 0xFF02 && c.usage() == 0x0002 && c.inLen() == 20 && c.outLen() == 20;
@@ -583,6 +610,8 @@ void PollAula(PollContext& ctx) {
             s.key = L"aula:" + Hex4(vid) + L":" + Hex4(pid);
             if (model)
                 s.name = model;
+            else if (const wchar_t* requested = RequestedName(vid, pid))
+                s.name = requested;
             else if (IsAppleId(vid, pid) && !generic && !product.empty())
                 s.name = product;  // a product string that names the keyboard, as M HUB's getDevName uses
             else

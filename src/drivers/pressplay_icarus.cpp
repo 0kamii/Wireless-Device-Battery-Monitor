@@ -3,6 +3,8 @@
 // AJAZZ uses the receiver's 06 FA status input report: byte 6 is percent and byte 7 is
 // the charging flag. Its setup exchange mirrors the official AJAZZ app's read-only
 // output reports captured on HID interface 1 (FFB2:0001).
+// The other AJAZZ NearLink receivers (AJ159, AJ159 NL, AJ179 NL and its P version) come from device requests
+// with the same FFB2:0001 64-byte collection; they get the same exchange and are untested on hardware.
 #include "drivers.h"
 #include "family_readers.h"
 
@@ -13,7 +15,16 @@ namespace {
 
 constexpr USHORT kVid = 0x7768;
 constexpr USHORT kIcarusPid = 0x6434;
-constexpr USHORT kAjazzPid = 0x6425;
+struct AjazzModel { USHORT pid; const wchar_t *key, *name; };
+constexpr AjazzModel kAjazzModels[] = {
+    { 0x6425, L"ajazz:aj159nlp-nearlink", L"AJAZZ AJ159NL P" },
+    { 0x6426, L"ajazz:nearlink-6426", L"AJAZZ AJ159 NearLink" },
+    { 0x642D, L"ajazz:nearlink-642d", L"AJAZZ AJ179 NL" },
+    { 0x642E, L"ajazz:nearlink-642e", L"AJAZZ AJ179 NL P" },
+    { 0x6D25, L"ajazz:nearlink-6d25", L"AJAZZ AJ159 NL P" },
+    { 0x6D26, L"ajazz:nearlink-6d26", L"AJAZZ AJ159 NL" },
+    { 0x6438, L"ajazz:nearlink-6438", L"AJAZZ SLE mouse" },
+};
 constexpr USHORT kUsagePage = 0xFFB2;
 constexpr USHORT kUsage = 0x0001;
 constexpr size_t kReportLength = 64;
@@ -91,21 +102,24 @@ struct AjazzSession {
     std::unique_ptr<HidDev> device;
     int percent = -1;
     bool charging = false;
+    int misses = 0;  // setup exchanges in a row without a status report
 };
 
 // Keep the receiver handle open between BatteryHub polls so input status reports can queue
 // between refreshes (the AJAZZ app also keeps its HID collection open).
 std::map<std::wstring, AjazzSession> g_ajazzSessions;
 
-void PollAjazzNearlink(PollContext& ctx) {
-    if (ctx.IsClaimed(kVid, kAjazzPid)) return;
+void PollAjazzModel(PollContext& ctx, const AjazzModel& model, std::set<std::wstring>& present) {
+    for (const HidColl* c : ctx.Find(kVid, model.pid, [](const HidColl& c) {
+             return c.page() == kUsagePage && c.usage() == kUsage;
+         }))
+        present.insert(c->path);  // keep the session even while another driver holds the product
+    if (ctx.IsClaimed(kVid, model.pid)) return;
 
-    std::set<std::wstring> present;
-    for (const HidColl* c : ctx.Find(kVid, kAjazzPid, [](const HidColl& c) {
+    for (const HidColl* c : ctx.Find(kVid, model.pid, [](const HidColl& c) {
              return c.iface == 1 && c.page() == kUsagePage && c.usage() == kUsage &&
                     c.inLen() == kReportLength && c.outLen() == kReportLength;
          })) {
-        present.insert(c->path);
         AjazzSession& session = g_ajazzSessions[c->path];
         if (!session.device) {
             session.device = std::make_unique<HidDev>();
@@ -128,7 +142,10 @@ void PollAjazzNearlink(PollContext& ctx) {
         // Reproduce the app's observed setup sequence until the first valid status arrives.
         // Once initialized, keep the HID collection open and listen for later 06 FA status pushes
         // rather than repeatedly replaying the app's startup/configuration exchange.
-        if (session.percent < 0) {
+        // A receiver that has not answered five polls in a row is then asked on every tenth poll only.
+        const bool ask = session.percent < 0 && (session.misses < 5 || session.misses % 10 == 0);
+        if (session.percent < 0) ++session.misses;
+        if (ask) {
             for (const auto& command : AjazzStartupCommands()) {
                 std::vector<BYTE> reply;
                 if (session.device->SetOutputAndRead(command, reply, 250) > 0)
@@ -141,7 +158,7 @@ void PollAjazzNearlink(PollContext& ctx) {
         // listen briefly and retain the last valid reading between BatteryHub polls.
         // Wait long only until the first reading: after that a push is either queued already or the
         // last value stands, and a 1.5 s wait on every refresh would slow down all other devices.
-        const bool first = session.percent < 0;
+        const bool first = ask && session.percent < 0;
         for (int i = 0; i < 6; ++i) {
             std::vector<BYTE> report;
             int n = session.device->Read(report, i == 0 && first ? 1500 : 50);
@@ -151,18 +168,22 @@ void PollAjazzNearlink(PollContext& ctx) {
 
         if (session.percent >= 0) {
             DeviceStatus s;
-            s.key = L"ajazz:aj159nlp-nearlink";
-            s.name = L"AJAZZ AJ159NL P";
+            s.key = model.key;
+            s.name = model.name;
             s.kind = DeviceKind::Mouse;
             s.via = L"2.4 GHz receiver";
             s.percent = session.percent;
             s.charging = session.charging;
             s.graceSec = 1800;
-            ctx.Add(s, kVid, kAjazzPid);
+            ctx.Add(s, kVid, model.pid);
             break;
         }
     }
+}
 
+void PollAjazzNearlink(PollContext& ctx) {
+    std::set<std::wstring> present;
+    for (const AjazzModel& model : kAjazzModels) PollAjazzModel(ctx, model, present);
     for (auto it = g_ajazzSessions.begin(); it != g_ajazzSessions.end();) {
         it = present.count(it->first) ? std::next(it) : g_ajazzSessions.erase(it);
     }

@@ -50,17 +50,18 @@ void PollHecateG5(PollContext& ctx) {
 // the maker's app). Vendor collection FFAB, 64-byte frames (65 with report ID 0):
 //   request  A5 04 04 SS             read register 04; SS = sum of the bytes before it
 //   reply    A5 NN 04 LL CC .. SS    NN = frame length, LL = level %, CC = 01 charging
+// The BLITZ 2 receiver (413D:2104) sends the same frames on FF7A:0001 (issue #4875, confirmed on hardware).
 // No reply: the pad is off (the receiver stays enumerated).
-void PollMojhon(PollContext& ctx) {
-    constexpr USHORT kVid = 0xE2B7, kPid = 0x122C;
-    if (ctx.IsClaimed(kVid, kPid)) return;
-    auto colls = ctx.Find(kVid, kPid, [](const HidColl& c) { return c.page() == 0xFFAB && c.inLen() == 65 && c.outLen() == 65; });
+static void PollMojhonPad(PollContext& ctx, USHORT vid, USHORT pid, USHORT page, const wchar_t* key, const wchar_t* name,
+                          bool unproven = false) {
+    if (ctx.IsClaimed(vid, pid)) return;
+    auto colls = ctx.Find(vid, pid, [page](const HidColl& c) { return c.page() == page && c.inLen() == 65 && c.outLen() == 65; });
     if (colls.empty()) return;
     HidDev d;
     if (!d.Open(*colls[0])) return;
     DeviceStatus s;
-    s.key = L"mojhon:122c";
-    s.name = L"MOJHON gamepad";
+    s.key = key;
+    s.name = name;
     s.kind = DeviceKind::Gamepad;
     s.via = L"2.4 GHz receiver";
     s.graceSec = 300;
@@ -77,5 +78,15 @@ void PollMojhon(PollContext& ctx) {
         s.connected = true;
         return true;
     });
-    ctx.Add(s, kVid, kPid);
+    if (unproven && !s.connected) return;  // never answered: leave the id to the other readers
+    ctx.Add(s, vid, pid);
+}
+
+void PollMojhon(PollContext& ctx) {
+    PollMojhonPad(ctx, 0xE2B7, 0x122C, 0xFFAB, L"mojhon:122c", L"MOJHON gamepad");
+    PollMojhonPad(ctx, 0x413D, 0x2104, 0xFF7A, L"mojhon:2104", L"MOJHON BLITZ 2");
+    // The same collection as the BLITZ 2 (device requests, hardware untested).
+    PollMojhonPad(ctx, 0x413D, 0x2204, 0xFF7A, L"mojhon:2204", L"MOJHON gamepad", true);
+    PollMojhonPad(ctx, 0x413D, 0x2106, 0xFF7A, L"mojhon:2106", L"MOJHON gamepad", true);
+    PollMojhonPad(ctx, 0x3537, 0x2106, 0xFF7A, L"mojhon:3537:2106", L"MOJHON gamepad", true);
 }

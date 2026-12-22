@@ -1,4 +1,4 @@
-// Scyrox V12M on its 2.4 GHz receiver 395A:0006 (issue #1380). Only this exact id is handled: the
+// Scyrox V12M on its 2.4 GHz receiver 395A:0006 (issue #1380). Only the exact V12 ids are handled: the
 // Scyrox V6S / V8S on the same vendor id (receiver 000E, cable 000B / 000C) answer a different status
 // command (2E 00 03), and the older V6 / V8 sit on Compx's 3554.
 // Read-only profile read from Scyrox's S-Center 2.0 web driver, on the vendor collection FF00:0002 of
@@ -17,7 +17,15 @@
 namespace {
 
 const USHORT kVid = 0x395A;
-const USHORT kV12mReceiver = 0x0006;
+struct Model { USHORT pid; const wchar_t* name; };
+const Model kModels[] = {
+    { 0x0006, L"Scyrox V12M" },
+    // The other V12 receivers have the same collection (device requests, hardware untested). A reply that is not
+    // the V12M's profile frame is ignored.
+    { 0x000A, L"Scyrox V12M Ultra" },
+    { 0x0008, L"Scyrox V12L Ultra" },
+    { 0x0004, L"Scyrox V12L" },
+};
 
 // Returns the battery percent from the active profile's frame, or -1 when there is no valid reply.
 int ReadBattery(HidDev& d) {
@@ -48,8 +56,9 @@ int ReadBattery(HidDev& d) {
 }  // namespace
 
 void PollScyrox(PollContext& ctx) {
-    if (ctx.IsClaimed(kVid, kV12mReceiver)) return;
-    for (const HidColl* c : ctx.Find(kVid, kV12mReceiver, [](const HidColl& c) {
+    for (const Model& m : kModels) {
+    if (ctx.IsClaimed(kVid, m.pid)) continue;
+    for (const HidColl* c : ctx.Find(kVid, m.pid, [](const HidColl& c) {
              return c.page() == 0xFF00 && c.usage() == 0x0002 && c.outLen() == 64 && c.inLen() == 64;
          })) {
         HidDev d;
@@ -57,13 +66,14 @@ void PollScyrox(PollContext& ctx) {
         int pct = ReadBattery(d);
         if (pct < 0) continue;  // mouse asleep / off, or no valid reply
         DeviceStatus s;
-        s.key = L"scyrox:" + Hex4(kV12mReceiver);
-        s.name = L"Scyrox V12M";
+        s.key = L"scyrox:" + Hex4(m.pid);
+        s.name = m.name;
         s.kind = DeviceKind::Mouse;
         s.via = L"2.4 GHz receiver";
         s.graceSec = 1800;  // keep the last value while the mouse sleeps
         s.percent = pct;
-        ctx.Add(s, kVid, kV12mReceiver);
+        ctx.Add(s, kVid, m.pid);
         break;
+    }
     }
 }

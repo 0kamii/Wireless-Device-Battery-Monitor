@@ -195,6 +195,7 @@ DevicePollSnapshot PollDevicesSnapshot() {
     PollMaono(ctx);  // MAONO PD200W receiver (352F:040E), experimental battery query
     PollPressPlayIcarus(ctx);
     PollMl903Nearlink(ctx);
+    PollKnownReceivers(ctx);  // after the vendor drivers: exact ids that use a shared protocol
     PollHidBatteryClass(ctx);
     PollHeadsetControl(ctx);
     PollJblSpeaker(ctx);  // before the Bluetooth fallback, which skips devices already listed by name

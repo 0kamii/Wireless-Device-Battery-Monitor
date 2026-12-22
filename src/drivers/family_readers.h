@@ -19,6 +19,10 @@ bool NordicStatusRead(HidDev& device, bool cable, DeviceStatus& status);
 // Read-only. Charging stays false for the Darmoshark layout, which has no verified flag.
 bool LauncherReadBattery(const HidColl& collection, int& percent, bool& charging);
 
+// Darmoshark / WAIZOWL battery request 41 00 81 01 on the same collection, reply 41 00 8C 01 or, on the M3 Pro Max,
+// 41 00 8E 01, with the level at byte 6 and the frame checksum verified (darmoshark.cpp).
+bool DarmosharkNrfQuery(const HidColl& collection, int& percent);
+
 // NuPhyIO getBatteryState on usage 0001:0000, 65-byte reports: report 0 55 05 00 21 01 20 00, reply
 // AA 05 00 <sum> 01 20 00 00 <level bit7=charging> (nuphy.cpp; the Kick75 IO dongle 19F5:2620 speaks it).
 bool NuphyQueryBattery(const HidColl& collection, int& percent, bool& charging);

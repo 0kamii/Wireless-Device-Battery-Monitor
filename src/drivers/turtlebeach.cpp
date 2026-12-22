@@ -14,8 +14,14 @@
 // with the cable in on the Stealth 700 Gen 3 (HaloBattery #211), so it is left out.
 // 10F5:2262 ("Stealth 700PC Gen 3", issue #1413) has the same FF13:0001 62-byte collection on interface 3;
 // it is the PC version of the same headset and is read the same way (untested on hardware). The unconfirmed
-// transmitter 10F5:2250 and the other models of the family (Stealth 600 Gen 3, Atlas Air, Stealth Pro II,
-// which HaloBattery reads with different requests) are not enabled here.
+// transmitter 10F5:2250 and the other models of the family (Atlas Air, Stealth Pro II, Stealth 500, which
+// HaloBattery reads with different requests) are not enabled here. 2267 (700X) and 226B (700P) come from device
+// requests with the same collection, untested.
+// Stealth 600 Gen 3 (issue #243; the 600X transmitter 10F5:2232 was captured and read by its owner): no 0x9942,
+// one GET /GSI with an 8-byte token,
+//   06 16 00 05 5A 12 00 02 99 48 01 <message id x2> <token x8> B3 47 53 49
+// and the same JSON answer, where key 250 is "1" with the charging cable in. The headset does not answer while
+// it is off. 223C / 2235 (600X), 2238 / 2242 (600P) and 224C / 224E (600PC) are from device requests, untested.
 #include "drivers.h"
 
 #include <cwctype>
@@ -24,11 +30,20 @@
 namespace {
 
 constexpr USHORT kVid = 0x10F5;
-struct Model { USHORT pid; bool cable; };
+struct Model { USHORT pid; bool cable; bool gen600 = false; };
 // The transmitters first: the same headset is listed once, through whichever answers first.
 const Model kModels[] = { { 0x2251, false },  // Stealth 700X Gen 3 transmitter (tested in HaloBattery)
                           { 0x2262, false },  // Stealth 700PC Gen 3 transmitter (#1413)
-                          { 0x2253, true } };  // the headset on its own USB cable (tested in HaloBattery)
+                          { 0x2267, false },  // Stealth 700X Gen 3 (device request)
+                          { 0x226B, false },  // Stealth 700P Gen 3 (device request)
+                          { 0x2253, true },  // the headset on its own USB cable (tested in HaloBattery)
+                          { 0x2232, false, true },  // Stealth 600X Gen 3 transmitter (#243)
+                          { 0x223C, false, true },
+                          { 0x2235, true, true },
+                          { 0x2238, false, true },
+                          { 0x2242, false, true },
+                          { 0x224C, false, true },
+                          { 0x224E, false, true } };
 
 bool Send(HidDev& d, std::initializer_list<BYTE> race) {
     std::vector<BYTE> buf(62, 0);
@@ -81,6 +96,44 @@ int ReadLevel(const HidColl& c) {
     return -1;
 }
 
+// The newest "250" (charging) of the payload stream: 1, 0, or -1 when absent.
+int FindCharging(const std::string& s) {
+    const size_t p = s.rfind("\"250\":\"");
+    return p == std::string::npos || p + 7 >= s.size() ? -1 : s[p + 7] == '1' ? 1 : s[p + 7] == '0' ? 0 : -1;
+}
+
+int ReadLevel600(const HidColl& c, bool& charging) {
+    HidDev d;
+    if (!d.Open(c)) return -1;
+    static BYTE id = 0;
+    std::string payload;
+    // Swarm II reads the same report, so fragments can be lost to it: ask again, two seconds in all.
+    for (int attempt = 0; attempt < 3; attempt++) {
+        ++id;
+        Drain(d, 3);
+        payload.clear();
+        if (!Send(d, { 0x05, 0x5A, 0x12, 0x00, 0x02, 0x99, 0x48, 0x01, 0x42, id, 'B', 'a', 't', 'H', 'u', 'b', 0x00, id,
+                       0xB3, 'G', 'S', 'I' }))
+            return -1;
+        int level = -1;
+        for (int i = 0; i < 20; i++) {
+            Sleep(30);
+            std::vector<BYTE> r;
+            if (!d.GetInputReport(0x07, r) || r.size() < 3 || r[0] != 0x07) continue;
+            const size_t n = r[1] < r.size() - 3 ? r[1] : r.size() - 3;
+            payload.append((const char*)r.data() + 3, n);
+            level = FindLevel(payload);
+            const int plugged = FindCharging(payload);
+            if (level >= 0 && plugged >= 0) {
+                charging = plugged == 1;
+                return level;
+            }
+        }
+        if (level >= 0) return level;
+    }
+    return -1;
+}
+
 std::wstring ModelName(const HidColl& c) {
     std::wstring product = HidProduct(c);  // e.g. "Stealth 700X Gen 3"
     if (product.empty()) return L"Turtle Beach Stealth 700 Gen 3";
@@ -92,18 +145,20 @@ std::wstring ModelName(const HidColl& c) {
 
 }  // namespace
 
-void PollTurtleBeach(PollContext& ctx) {
+static void PollGeneration(PollContext& ctx, bool gen600) {
     const HidColl* found = nullptr;
     const Model* foundModel = nullptr;
     int level = -1;
+    bool charging = false;
     for (const Model& m : kModels) {
+        if (m.gen600 != gen600) continue;
         if (ctx.IsClaimed(kVid, m.pid)) continue;
         auto colls = ctx.Find(kVid, m.pid, [](const HidColl& c) {
             return c.page() == 0xFF13 && c.usage() == 0x0001 && c.inLen() > 0 && c.outLen() > 0;
         });
         if (colls.empty()) continue;
         if (!found) found = colls[0], foundModel = &m;
-        level = ReadLevel(*colls[0]);
+        level = gen600 ? ReadLevel600(*colls[0], charging) : ReadLevel(*colls[0]);
         if (level >= 0) {
             found = colls[0];
             foundModel = &m;
@@ -112,7 +167,7 @@ void PollTurtleBeach(PollContext& ctx) {
     }
     if (!found) return;
     DeviceStatus s;
-    s.key = L"turtlebeach:stealth700";  // transmitter and cable are one headset
+    s.key = gen600 ? L"turtlebeach:stealth600" : L"turtlebeach:stealth700";  // transmitter and cable are one headset
     s.name = ModelName(*found);
     s.kind = DeviceKind::Headset;
     s.via = foundModel->cable ? L"USB cable" : L"2.4 GHz transmitter";
@@ -120,7 +175,13 @@ void PollTurtleBeach(PollContext& ctx) {
     if (level < 0)
         s.asleep = true;  // no record (headset off, or Swarm II holding the channel): keep the last value
     else
-        s.percent = level;
+        s.percent = level, s.charging = charging;
     ctx.Add(s, kVid, foundModel->pid);
-    for (const Model& o : kModels) ctx.Claim(kVid, o.pid);  // one entry for the headset
+    for (const Model& o : kModels)
+        if (o.gen600 == gen600) ctx.Claim(kVid, o.pid);  // one entry for the headset
+}
+
+void PollTurtleBeach(PollContext& ctx) {
+    PollGeneration(ctx, false);
+    PollGeneration(ctx, true);
 }

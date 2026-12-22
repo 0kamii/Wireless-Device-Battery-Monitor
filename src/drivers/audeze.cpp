@@ -33,7 +33,9 @@ constexpr USHORT kVid = 0x3329;
 struct Model { USHORT pid; bool cable; const wchar_t* name; };
 const Model kModels[] = { { 0x4B1A, true, L"Audeze Maxwell" }, { 0x4B1E, true, L"Audeze Maxwell" },  // cables first: the direct connection wins
                           { 0x4B19, false, L"Audeze Maxwell" }, { 0x4B18, false, L"Audeze Maxwell" },
-                          { 0x4B29, false, L"Audeze Maxwell 2" }, { 0x4B28, false, L"Audeze Maxwell 2" } };
+                          { 0x4B29, false, L"Audeze Maxwell 2" }, { 0x4B28, false, L"Audeze Maxwell 2" },
+                          // device requests with the same FF13:0001 collection, untested
+                          { 0x4BA9, false, L"Audeze Maxwell 2" }, { 0x4BA8, false, L"Audeze Maxwell 2" } };
 constexpr int kReads = 3;       // always made: the answer can arrive a little later; the newest frame counts
 constexpr int kMaxReads = 10;   // while no battery marker has come
 constexpr int kStuckPolls = 2;  // polls in a row with only empty frames before a dongle counts as stuck

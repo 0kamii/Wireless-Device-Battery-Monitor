@@ -52,6 +52,9 @@
 //    FF00 / usage 01. A SET_FEATURE status query [0C][01][20][00][seq...] is answered via
 //    GET_FEATURE 0x0C: bytes [8..11] ASCII model ("M802"), [15] sensor, [18] percent, [19] state
 //    (0 = discharging, 1 = charging, 2 = full). The dongle requires incrementing sequence numbers in byte 4.
+//    The same query reads the AULA SC580 SE (248D:5B5F receiver, 5B5E cable, issue #4530) and the Lenovo Legion M6X
+//    (17EF:61AF, issue #4792), both confirmed by their owners. Legion M6X Pro (17EF:61B7) and the Fuhlen receiver
+//    088D:052F / cable 052E show the same single FF00:0001 33-byte feature collection (device requests, untested).
 //  * Wraith W1 (Standard / Freestyle) on the same PixArt ids 093A:522C / 622C and collection FF05, but its
 //    firmware uses a different command map: on the W1, 89 reads profile settings, not the status. All
 //    commands are 8-byte feature reports with report id 09. Model check first: SET_FEATURE [09][8F]
@@ -593,14 +596,26 @@ void PollIncott(PollContext& ctx) {
 
 void PollDeluxM800(PollContext& ctx) {
     static BYTE s_deluxSeq = 0;
-    for (USHORT pid : { (USHORT)0x5B2E, (USHORT)0x5B2F }) {
-        if (ctx.IsClaimed(0x248A, pid)) continue;
-        for (const HidColl* c : ctx.Find(0x248A, pid, [](const HidColl& c) {
+    struct Link { USHORT vid, pid; bool receiver; const wchar_t *key, *name; USHORT receiverPid; };
+    static const Link kLinks[] = {
+        { 0x248A, 0x5B2E, false, L"delux:m800", L"Delux M800 Pro", 0x5B2F },
+        { 0x248A, 0x5B2F, true, L"delux:m800", L"Delux M800 Pro", 0 },
+        { 0x248D, 0x5B5E, false, L"aula:sc580se", L"AULA SC580 SE", 0x5B5F },
+        { 0x248D, 0x5B5F, true, L"aula:sc580se", L"AULA SC580 SE", 0 },
+        { 0x17EF, 0x61AF, true, L"legion:m6x", L"Lenovo Legion M6X", 0 },
+        { 0x17EF, 0x61B7, true, L"legion:m6xpro", L"Lenovo Legion M6X Pro", 0 },
+        { 0x088D, 0x052E, false, L"fuhlen:052f", L"Fuhlen wireless mouse", 0x052F },
+        { 0x088D, 0x052F, true, L"fuhlen:052f", L"Fuhlen wireless mouse", 0 },
+    };
+    for (const Link& link : kLinks) {
+        const USHORT vid = link.vid, pid = link.pid;
+        if (ctx.IsClaimed(vid, pid)) continue;
+        for (const HidColl* c : ctx.Find(vid, pid, [](const HidColl& c) {
                  return c.page() == 0xFF00 && c.usage() == 0x0001 && c.featLen() >= 33;
              })) {
             HidDev d;
             if (!d.OpenFeatureOnly(*c)) continue;
-            bool receiver = pid == 0x5B2F;
+            const bool receiver = link.receiver;
             std::vector<BYTE> req(c->featLen(), 0);
             req[0] = 0x0C;
             req[1] = 0x01;
@@ -627,8 +642,8 @@ void PollDeluxM800(PollContext& ctx) {
             if (pct > 100) continue;
             BYTE st = r[19];
             DeviceStatus s;
-            s.key = L"delux:m800";
-            s.name = L"Delux M800 Pro";
+            s.key = link.key;
+            s.name = link.name;
             // The original Ninjutso Sora uses the same receiver and protocol; its receiver names itself in the
             // HID product string ("Ninjutso Sora"), so show that name instead of the Delux one.
             std::wstring product = HidProduct(*c);
@@ -647,9 +662,9 @@ void PollDeluxM800(PollContext& ctx) {
                 s.percent = Clamp100(pct);
             }
             if (!receiver && s.connected) {
-                ctx.Claim(0x248A, 0x5B2F);
+                ctx.Claim(vid, link.receiverPid);
             }
-            ctx.Add(s, 0x248A, pid);
+            ctx.Add(s, vid, pid);
             break;
         }
     }

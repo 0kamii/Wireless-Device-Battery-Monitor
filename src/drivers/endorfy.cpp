@@ -188,10 +188,14 @@ void PollEndorfy(PollContext& ctx) {
         }
     }
 
-    if (ctx.IsClaimed(kVid, kViroDongle)) return;
-    for (const HidColl* c : ctx.Find(kVid, kViroDongle, IsVendorCollection)) {
+    // 00EE (Onyx White) and 00F0 (Alt Gray) are colour variants from device requests, untested.
+    for (USHORT viro : { kViroDongle, (USHORT)0x00EE, (USHORT)0x00F0 }) {
+        if (ctx.IsClaimed(kVid, viro)) continue;
+        const auto colls = ctx.Find(kVid, viro, IsVendorCollection);
+        if (colls.empty()) continue;
+        const HidColl* c = colls[0];
         int level = ReadLevel(*c);
-        ctx.Claim(kVid, kViroDongle);
+        ctx.Claim(kVid, viro);
         if (level < 0) return;  // headset off or no answer: leave it out, the tray keeps the last level for graceSec
         DeviceStatus s;
         s.key = L"endorfy:viro";
@@ -200,7 +204,7 @@ void PollEndorfy(PollContext& ctx) {
         s.via = L"2.4 GHz dongle";
         s.percent = level;
         s.graceSec = 180;
-        ctx.Add(s, kVid, kViroDongle);
+        ctx.Add(s, kVid, viro);
         return;
     }
 }

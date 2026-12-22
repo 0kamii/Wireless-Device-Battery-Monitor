@@ -47,6 +47,9 @@ const Dongle kDongles[] = {
     { 0x05AC, 0x024F, 3 },
     { 0x0C45, 0xFEFE, 3 },
     { 0x0C45, 0xFDFD, 3 },
+    { 0x0C45, 0xFEF9, 3 },   // AULA F87S, WEIKAV NUT75 / NUT87 / VEGA108: 65-byte reports, level in device info
+    { 0x0C45, 0xFEFA, 3 },   // WEIKAV NUT21, GS3108T: same layout (device request, hardware untested)
+    { 0x0C45, 0xFEFD, 3 },   // AJAZZ AK820 MAX (device request, hardware untested)
     { 0x342D, 0xE479, -1 },  // EPOMAKER P75 (hardware untested)
     { 0x342D, 0xE411, 1 },   // RSQ_20055_2.4G (issue #3808, hardware untested)
     { 0x342D, 0xE489, 2 },   // EPOMAKER Galaxy100 (issue #3802, hardware untested)
@@ -85,7 +88,44 @@ const Dongle kDongles[] = {
     { 0x342D, 0xEA80, -1 },  // IO Custom 68 2.4G (PR #4134, hardware untested)
     { 0x36B0, 0x2003, -1 },  // wireless 2.4G Dongle (PR #4135, hardware untested)
     { 0x362D, 0xD107, -1 },  // JZM5 (PR #4136, hardware untested)
+    { 0x362D, 0x1310, -1 },  // QingNiao 75 (device request, hardware untested)
+    { 0x362D, 0x1313, -1 },  // QingLong 4.0 (device request, hardware untested)
+    { 0x362D, 0x1316, -1 },  // Qingniao 75 HE (device request, hardware untested)
+    { 0x362D, 0x1329, -1 },  // QingLong JT Ultra 8K (device request, hardware untested)
+    { 0x362D, 0x132B, -1 },  // QingLong 4.0 Ultra 8K (device request, hardware untested)
+    { 0x362D, 0x150C, -1 },  // JamesDonkey A3 HE (device request, hardware untested)
+    { 0x36B0, 0x300E, -1 },  // EVO80 (device request, hardware untested)
+    { 0x36B0, 0x30A9, -1 },  // EVO75 (device request, hardware untested)
+    { 0x36B0, 0x30C3, -1 },  // ESSENTIAL75W (device request, hardware untested)
+    { 0x36B0, 0x30CC, -1 },  // CIDOO QK75 (device request, hardware untested)
+    { 0x36B0, 0x30DB, -1 },  // Impact 80 JIS (device request, hardware untested)
+    { 0x19F5, 0x3265, -1 },  // NuPhy Air96 V2 (device request, hardware untested)
+    { 0x342D, 0xE40B, -1 },  // Terra Nova 2.4G (device request, hardware untested)
+    { 0x1EA7, 0xCED3, -1 },  // Zoom75 ireless (device request, hardware untested)
+    { 0x222C, 0x111C, -1 },  // Jiffy 75 LP (device request, hardware untested)
+    { 0x28E9, 0x3199, -1 },  // MMD KM40 (device request, hardware untested)
+    { 0x28E9, 0xCB0C, -1 },  // Bread65V2 (device request, hardware untested)
+    { 0x28E9, 0xCB66, -1 },  // HY64_V2_2.4G (device request, hardware untested)
+    { 0x3869, 0x63E1, -1 },  // IQUNIX EV63 (device request, hardware untested)
+    { 0x3869, 0x7C18, -1 },  // IQUNIX EV63 (device request, hardware untested)
+    { 0x379A, 0x0303, -1 },  // Rockfall 3 Wireless (device request, hardware untested)
+    { 0x514B, 0x4D02, -1 },  // QK80 MK2 (device request, hardware untested)
+    { 0xA1C3, 0xB0BB, -1 },  // ONIONITE87_2.4G (device request, hardware untested)
+    { 0x342D, 0xE406, -1 },  // 87C 2.4G dongle (device request, hardware untested)
+    { 0x342D, 0xE421, -1 },  // CHUNRI87 (device request, hardware untested)
+    { 0x342D, 0xE453, -1 },  // RK 2.4G dongle (device request, hardware untested)
+    { 0x342D, 0xE494, -1 },  // iLovbee B98 (device request, hardware untested)
+    { 0x342D, 0xE4D2, -1 },  // MonsGeek M1 V5 VIA (device request, hardware untested)
+    { 0x342D, 0xE4D3, -1 },  // MonsGeek M2 V5 VIA (device request, hardware untested)
+    { 0x342D, 0xE4E3, -1 },  // Akko Gem 01 VIA (device request, hardware untested)
+    { 0x342D, 0xE50A, -1 },  // 2.4G Wireless Rx (K717) (device request, hardware untested)
+    { 0x342D, 0xE538, -1 },  // Lucky65 V3 (device request, hardware untested)
+    { 0x342D, 0xE543, -1 },  // S21 (device request, hardware untested)
+    { 0x342D, 0xE554, -1 },  // WEIKAV NUT108 (device request, hardware untested)
 };
+
+// These SONiX dongles carry the same 32-byte frames in 65-byte reports.
+bool Is65Byte(USHORT vid, USHORT pid) { return vid == 0x0C45 && (pid == 0xFEF9 || pid == 0xFEFA); }
 
 const size_t kLen = 32;  // payload bytes after the report id; the last one is the checksum
 
@@ -327,7 +367,8 @@ void PollSonix(PollContext& ctx) {
         if (ctx.IsClaimed(m.vid, m.pid)) continue;
         for (const HidColl* c : ctx.Find(m.vid, m.pid, [&m](const HidColl& c) {
                  return (m.iface < 0 || c.iface == m.iface) && c.page() == 0xFF60 && c.usage() == 0x0061 &&
-                        c.outLen() == 1 + kLen && c.inLen() == 1 + kLen;
+                        c.outLen() == c.inLen() &&
+                        (c.outLen() == 1 + kLen || (Is65Byte(m.vid, m.pid) && c.outLen() == 65));
              })) {
             HidDev d;
             if (!d.Open(*c)) continue;

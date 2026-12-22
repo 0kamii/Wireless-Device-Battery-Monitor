@@ -144,6 +144,8 @@ test: test-update-core test-update-win test-update-signature
 	./build/ninjutso_driver_test.exe
 	$(CXX) $(CXXFLAGS) tests/dareu_driver_test.cpp src/drivers/dareu.cpp -o build/dareu_driver_test.exe
 	./build/dareu_driver_test.exe
+	$(CXX) $(CXXFLAGS) tests/requested_devices_test.cpp src/drivers/known_receivers.cpp src/drivers/gamebooster.cpp src/drivers/scyrox.cpp src/drivers/mchose_headset.cpp src/drivers/mchose_v9pro.cpp src/drivers/dareu.cpp src/drivers/rapoo.cpp src/drivers/gamesir.cpp src/drivers/mchose_g3.cpp src/drivers/semico.cpp src/drivers/kysona.cpp src/drivers/atk_bitmouse.cpp src/drivers/lamzu.cpp src/drivers/darmoshark.cpp src/drivers/pressplay_icarus.cpp src/drivers/raigor.cpp src/drivers/machenike.cpp src/drivers/sinowealth_receiver.cpp src/drivers/endorfy.cpp src/drivers/hecate_mojhon.cpp src/drivers/misc_mice.cpp src/drivers/xenta_protocol.cpp src/drivers/sonix.cpp src/drivers/cherry.cpp src/drivers/roccat.cpp src/drivers/turtlebeach.cpp src/drivers/glorious.cpp -o build/requested_devices_test.exe
+	./build/requested_devices_test.exe
 	$(CXX) $(CXXFLAGS) tests/raigor_driver_test.cpp src/drivers/raigor.cpp -o build/raigor_driver_test.exe
 	./build/raigor_driver_test.exe
 	$(CXX) $(CXXFLAGS) tests/cherry_driver_test.cpp src/drivers/cherry.cpp -o build/cherry_driver_test.exe
