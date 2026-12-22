@@ -219,7 +219,7 @@ Redragon M602-KS battery percentage was verified on the 2.4 GHz receiver (`258A:
 | **Finalmouse** | UltralightX on its 2.4 GHz dongle (`361D:0100`, tested); Starlight X on its dongle (`361D:0300` / `0301`, tested). Not on the mouse's own cable | xpanel vendor reports on `FF00`: read-only GETs, then *wake/all* (`0xE0`); battery voltage on xpanel's curve, or the Starlight X's own percentage, plus charging state |
 | **Scyrox** | V12M on its 2.4 GHz receiver (`395A:0006`) | S-Center 2.0 profile read (output report `08`, command `01`) on `FF00:0002`; battery only, no charging state |
 | **HECATE** | G5M PRO and other HECATE mice on receiver `35BB:D3FB`, and USB cable `35BB:D3FA / D3FC / D3FD` | Kysona protocol |
-| **HECATE** | G5M PRO Dual 8K on the 2.4 GHz receiver `35BB:D3F9` and USB cable `35BB:D3F8` | Wireless percentage. USB reports charging without a live percentage. |
+| **HECATE** | G5M PRO Dual 8K on the 2.4 GHz receiver `35BB:D3F9` and USB cable `35BB:D3F8` | Wireless percentage. USB reports charging without a percentage until fully charged (100%). |
 | **Rongyuan / ROYUAN GX keyboards** | MonsGeek 2.4G Wireless Keyboard (`3151:4011`, tested; [measured frames](docs/royuan_2.4g_keyboard.md)) and the receivers listed below | Dongle status `F7` on `FFFF:0002`: level in byte 2. **Byte 4 is not an offline flag on this firmware** and the charging byte is not usable, so only the level is read |
 | **Redragon** | Compx-based wireless mice: M916 Pro 1K (tested), M913 Impact Elite (tri-mode), G49 (receiver or cable) | Kysona protocol (the Areson `25A7` receivers are listed under Areson) |
 | **Taidu (钛度)** | TSG808 on its Compx 2.4 GHz receiver `3554:F5D5` (tested) | Kysona protocol |

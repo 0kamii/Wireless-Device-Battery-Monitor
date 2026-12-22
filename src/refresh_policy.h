@@ -13,6 +13,16 @@
 
 namespace refresh_policy {
 
+// A driver waiting for a reading to settle must not hold up the other devices.
+inline unsigned long DeferUnconfirmed(std::vector<DeviceStatus>& results, unsigned long delayMs) {
+    results.erase(std::remove_if(results.begin(), results.end(), [&](const DeviceStatus& s) {
+        if (!s.retryAfterMs) return false;
+        delayMs = std::min<unsigned long>(delayMs, s.retryAfterMs);
+        return true;
+    }), results.end());
+    return delayMs;
+}
+
 // Sign-in: a receiver can enumerate before its wireless link is up, and many drivers leave a device that
 // does not answer out of the results, so there is nothing to wait for. Always poll at these times.
 constexpr unsigned long kStartupDelaysMs[] = { 3000, 7000, 15000 };

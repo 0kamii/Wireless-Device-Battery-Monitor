@@ -4,6 +4,7 @@
 #include "../src/alert_rules.h"
 #include "../src/history_model.h"
 #include "../src/reading_freshness.h"
+#include "../src/refresh_policy.h"
 
 #include <cassert>
 #include <cstdio>
@@ -148,7 +149,8 @@ int main() {
     assert(!reading_freshness::Confirmed(plugged.percent, plugged.connected, plugged.asleep));
     bool notified = false;
     assert(!ShouldNotifyChargeLimit(plugged, 80, 79, notified));
-    assert(!ShouldNotifyCharged(plugged, 99, notified));
+    ChargedLatch charged;
+    assert(!ShouldNotifyCharged(plugged, 99, charged));
     assert(EvaluateLow(wireless(19), 20, latch) == LowAlert::Low);
 
     std::map<std::wstring, int> overrides{ { s.key, 30 } };
@@ -164,32 +166,55 @@ int main() {
     assert(history.Record({ unplugged.key, 1795001800, unplugged.percent, unplugged.charging }));
     assert(history.samples.size() == 2 && history.samples.back().key == s.key);
 
-    // Check the Windows worker's reconnect filter with a simulated clock.
+    // Captured USB transition: BC/03 -> 64/03. A wireless 64/01 is just a level.
+    auto usbFull = charging;
+    usbFull[29] = 0x64;
+    replies = { usbFull };
+    auto full = Poll(cable).out.front();
+    assert(full.full && !full.charging && full.percent == 100 && !full.retryAfterMs);
+    assert(ShouldNotifyCharged(full, plugged.percent, charged));
+    assert(!ShouldNotifyCharged(full, 100, charged));
+
+    auto pending = wireless(100);
+    assert(pending.retryAfterMs == 2000 && pending.percent < 0 && !pending.full);
+    assert(!history.Record({ pending.key, 1795001900, pending.percent, pending.charging }));
+    std::vector<DeviceStatus> readings{ pending, DeviceStatus{} };
+    readings.back().key = L"other";
+    assert(refresh_policy::DeferUnconfirmed(readings, 60000) == 2000);
+    assert(readings.size() == 1 && readings.front().key == L"other");
+    auto settled = wireless(96);
+    assert(settled.percent == 96 && !settled.retryAfterMs && !settled.full);
+    assert(!ShouldNotifyCharged(settled, 100, charged));
+    replies = { charging };
+    auto again = Poll(cable).out.front();
+    assert(!ShouldNotifyCharged(again, 96, charged));
+    assert(wireless(99).percent == 99);
+    auto hundred = wireless(100);
+    assert(hundred.percent == 100 && !hundred.full && !hundred.charging);
+    assert(!ShouldNotifyCharged(hundred, -1, charged));
+
+    // A wake starts the same confirmation window. An early refresh cannot shorten it.
+    auto asleep = Poll(Receiver()).out.front();
+    assert(asleep.asleep && wireless(100).retryAfterMs == 2000);
     hecate::Dual8kReconnect reconnect;
-    std::vector<DeviceStatus> readings{ wireless(100) };
-    assert(reconnect.Filter(readings, 1000) == 0 && readings.front().percent == 100);
-    readings = { plugged };
-    assert(reconnect.Filter(readings, 2000) == 0);
-    DeviceStatus unrelated;
-    unrelated.key = L"other";
-    unrelated.percent = 100;
-    readings = { wireless(100), unrelated };
-    assert(reconnect.Filter(readings, 3000) == 2000);
-    assert(readings.size() == 1 && readings.front().key == unrelated.key);
-    readings = { wireless(100) };
-    assert(reconnect.Filter(readings, 3500) == 1500 && readings.empty());
-    readings = { wireless(96) };
-    assert(reconnect.Filter(readings, 4500) == 0 && readings.front().percent == 96);
-    readings = { plugged };
-    reconnect.Filter(readings, 5000);
-    readings = { wireless(99) };
-    assert(reconnect.Filter(readings, 6000) == 0 && readings.front().percent == 99);
-    readings = Poll(Receiver()).out;
-    reconnect.Filter(readings, 7000);
-    readings = { wireless(100) };
-    assert(reconnect.Filter(readings, 8000) == 2000 && readings.empty());
-    readings = { wireless(100) };
-    assert(reconnect.Filter(readings, 10000) == 0 && readings.front().percent == 100);
+    reconnect.Check(asleep, false, 1000);
+    auto check = [&](uint64_t now) {
+        auto sample = hundred;
+        reconnect.Check(sample, false, now);
+        return sample;
+    };
+    assert(check(2000).retryAfterMs == 2000);
+    assert(check(2500).retryAfterMs == 1500);
+    assert(check(3999).percent < 0);
+    assert(check(4000).percent == 100);
+    assert(check(4001).retryAfterMs == 0);
+
+    for (int index : { 30, 31, 32, 33 }) {
+        replies = { usbFull };
+        replies.front()[index] = 0xFF;
+        auto bad = Poll(cable).out.front();
+        assert(bad.asleep && bad.percent < 0 && !bad.full);
+    }
 
     // A missing, truncated or malformed reply must not replace the last good reading.
     auto expectAsleep = [] {

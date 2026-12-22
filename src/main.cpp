@@ -31,7 +31,6 @@
 #include "voltage_charge.h"
 #include "devices.h"
 #include "drivers/drivers.h"
-#include "drivers/hecate_g5m_pro.h"
 #include "battery_history.h"
 #include "battery_intelligence.h"
 #include "dashboard.h"
@@ -257,7 +256,7 @@ struct TrayEntry {
     ULONGLONG lastReadingTick = 0;  // last confirmed battery sample (PR #2143), for "Last reading: 5 min ago"
     bool added = false;
     bool lowWarned = false;
-    bool chargedWarned = false;  // "fully charged" already shown during this charge (PR #3946)
+    alerts::ChargedLatch chargedLatch;
     int missStreak = 0;      // consecutive polls the device was missing from (PR #303)
     bool limitWarned = false;  // "unplug at 80%" already shown during this charge
     bool shortWarned = false;  // "charge today" already shown during this discharge
@@ -1441,7 +1440,7 @@ void ApplyEntry(TrayEntry& e) {
     int shown = DisplayBatteryPercent(e);
     bool dim = (!s.connected && shown >= 0) || ShouldDim(s) || IsStale(e);
     // Fully charged on power: the normal green bar instead of the blue charging one.
-    bool charging = s.connected && !s.asleep && s.charging && !s.full && shown < 100;
+    bool charging = s.connected && !s.asleep && s.charging && !s.full && s.percent < 100;
     Accent accent = AccentFor(s);
     const int warn = device_prefs::WarnLevel(s.key);
     // A coarse level ("Full", "Medium") is drawn as its first letter, never as a made-up number.
@@ -1547,7 +1546,7 @@ void UpdateWidget() {
             }
         }
         it.charging = !offline && !e->st.asleep && e->st.charging;
-        it.full = !offline && (e->st.full || (e->st.charging && it.percent >= 100));
+        it.full = !offline && (e->st.full || (e->st.charging && e->st.percent >= 100));
         it.dim = (offline && it.percent >= 0) || ShouldDim(e->st) || IsStale(*e);
         it.low = !offline && !it.charging && it.percent >= 0 && it.percent <= device_prefs::WarnLevel(e->st.key);
         it.bluetooth = e->st.via == L"Bluetooth";
@@ -1886,7 +1885,7 @@ void OnResults(std::vector<DeviceStatus>& results) {
         e.lowWarned = latch.low;
         bool notify = low != alerts::LowAlert::None;
         if (g_alertLatches.size() > 256) g_alertLatches.erase(g_alertLatches.begin());
-        bool charged = g_chargedAlert && !IsHidden(s.key) && alerts::ShouldNotifyCharged(s, previousPercent, e.chargedWarned);
+        bool charged = alerts::ShouldNotifyCharged(s, previousPercent, e.chargedLatch) && g_chargedAlert && !IsHidden(s.key);
         const bool batteryOnly = device_prefs::BatteryOnly(s.key);  // nothing recorded or worked out for it
         if (g_recordHistory && !batteryOnly && s.connected && !s.asleep && s.percent >= 0)
             battery_history::Observe(s.key, s.percent, s.charging);
@@ -3676,7 +3675,8 @@ std::vector<DeviceStatus> PollWithRetry() {
     bool incomplete = first.empty();
     // The 0ACB driver keeps its entry visible during audio deferrals and schedules its own retries.
     for (const auto& s : first)
-        if (s.connected && !s.asleep && s.percent < 0 && s.levelText.empty() && !device_prefs::IsG435AcbDevice(s.key))
+        if (!s.retryAfterMs && s.connected && !s.asleep && s.percent < 0 &&
+            s.levelText.empty() && !device_prefs::IsG435AcbDevice(s.key))
             incomplete = true;
     long known = g_lastCount.load();
     if (known > 0 && (long)first.size() < known) incomplete = true;
@@ -3747,7 +3747,6 @@ void UpdateEventSources() {
 
 DWORD WINAPI Worker(LPVOID) {
     refresh_policy::Monitor monitor;
-    hecate::Dual8kReconnect dual8k;
     monitor.BeginStartup();
     HANDLE events[2] = { g_stopEvt, g_refreshEvt };
     for (;;) {
@@ -3769,7 +3768,7 @@ DWORD WINAPI Worker(LPVOID) {
         auto* v = new std::vector<DeviceStatus>(g_demo ? DemoDevices() : PollWithRetry());
         TracePoll(*v);
         DWORD delay = monitor.DelayAfterPoll(*v, g_pollIntervalMs);
-        if (DWORD retry = dual8k.Filter(*v, GetTickCount64())) delay = std::min(delay, retry);
+        delay = refresh_policy::DeferUnconfirmed(*v, delay);
         if (!PostMessageW(g_hwnd, WM_RESULTS, 0, (LPARAM)v)) delete v;
         // Idle-aware mode slices the active wait too: a user who stops right after a poll must
         // be noticed within 1 s, otherwise that scheduled poll could wake the display again.

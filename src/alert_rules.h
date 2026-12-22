@@ -76,16 +76,22 @@ inline LowAlert EvaluateLow(const DeviceStatus& s, int threshold, LowLatch& l, b
 
 // "Fully charged" (PR #3946): once per charge, only when the level is seen reaching full while charging,
 // so a device already full on its charger when the app starts says nothing. Re-armed when unplugged.
-inline bool ShouldNotifyCharged(const DeviceStatus& s, int previousPercent, bool& warned) {
-    if (!s.connected || s.asleep || s.percent < 0 || s.percent > 100) return false;
-    if (!s.charging && !s.full) { warned = false; return false; }
-    bool full = s.full || s.percent >= 100;
-    if (!warned && full && previousPercent >= 0 && previousPercent < 100) {
-        warned = true;
-        return true;
+struct ChargedLatch { bool warned = false, chargingWithoutLevel = false; };
+
+inline bool ShouldNotifyCharged(const DeviceStatus& s, int previousPercent, ChargedLatch& latch) {
+    if (!s.connected || s.asleep || s.percent < -1 || s.percent > 100) return false;
+    // Some devices report only "charging" until they explicitly report "full".
+    if (s.percent < 0) {
+        if (s.charging && !s.full) latch.chargingWithoutLevel = true;
+        return false;
     }
-    if (full) warned = true;  // already full when first seen: wait for the next charge
-    return false;
+    if (!s.charging && !s.full) { latch = {}; return false; }
+    bool full = s.full || s.percent >= 100;
+    bool reachedFull = (previousPercent >= 0 && previousPercent < 100) || (s.full && latch.chargingWithoutLevel);
+    latch.chargingWithoutLevel = false;
+    bool notify = full && reachedFull && !latch.warned;
+    if (full) latch.warned = true;  // already full when first seen: wait for the next charge
+    return notify;
 }
 
 // "Unplug to save the battery": charging past `limit` (e.g. 80%) wears a lithium battery faster, so the

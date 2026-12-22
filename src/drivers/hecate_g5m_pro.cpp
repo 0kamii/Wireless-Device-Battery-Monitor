@@ -3,6 +3,7 @@
 // Captured on firmware 2.2.0.0 and checked against HECATE Connect:
 //   A1 02 ... [26] 02 25 01 50 02 26 01 01    80% on the receiver
 //   A1 02 ... [26] 02 25 01 BC 02 26 01 03    charging over USB, no live percentage
+//   A1 02 ... [26] 02 25 01 64 02 26 01 03    fully charged, still on USB
 #include "drivers.h"
 #include "hecate_g5m_pro.h"
 #include "ask.h"
@@ -29,19 +30,23 @@ void PollHecateG5mPro(PollContext& ctx) {
             if (r.size() != 64 || r[0] != 0xA1 || r[1] != 0x02 ||
                 r[26] != 0x02 || r[27] != 0x25 || r[28] != 1)
                 return false;
+            bool usb = pid == cable && r[30] == 0x02 && r[31] == 0x26 && r[32] == 1 && r[33] == 3;
             if (r[29] <= 100) {
+                if (pid == cable && r[29] == 100 && !usb) return false;
                 s.percent = r[29];
+                s.full = usb && s.percent == 100;
                 return true;
             }
-            if (pid != cable || r[29] != 0xBC || r[30] != 0x02 || r[31] != 0x26 || r[32] != 1 || r[33] != 3)
-                return false;
+            if (!usb || r[29] != 0xBC) return false;
             s.charging = true;
             s.levelText = L"charging";
             return true;
         });
     }
     if (!link) return;
-    s.key = hecate::kDual8kKey;
+    static thread_local hecate::Dual8kReconnect reconnect;
+    reconnect.Check(s, link == cable, PlatNowMs());
+    s.key = L"hecate:g5mpro:dual8k";
     s.name = L"HECATE G5M PRO Dual 8K";
     s.kind = DeviceKind::Mouse;
     s.via = link == cable ? L"USB cable" : L"2.4 GHz receiver";
