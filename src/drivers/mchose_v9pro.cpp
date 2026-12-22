@@ -11,6 +11,9 @@
 // BLK_BATTERY_COMMAND_ID = 101, audio.blk.readBattery, parseBatteryResponse), registered there for
 // "MCHOSE V9 PRO--10525--14429" (10525 = 0x291D, 14429 = 0x385D). Confirmed on a real MCHOSE V9 PRO
 // dongle: the FF90 collection answered 55 65 28 02 = 40%, discharging.
+// Headset firmware 0024 / dongle firmware 0012 sends state 0 on battery: an owner's probe got 55 65 28 00
+// while M HUB showed 40% (battery-hub/battery-hub issue 43). This driver takes state 0 with a level of 1..100
+// as discharging; the auto-detect reader (BlkQuery) does not, as other devices share the frame.
 // The dongle sometimes lets a query go unanswered, and with the headset off it sends 55 0A instead (as the
 // X9 / V9 Turbo+ dongles do, see hub_5565_headsets.cpp). Either way the dongle is still there: the entry is
 // kept as asleep with its last value, so the 2.4 GHz connection no longer drops out of the list after the
@@ -24,6 +27,7 @@ constexpr USHORT kVid = 0x291D;
 constexpr USHORT kPid = 0x385D;
 constexpr BYTE kReportId = 0x55;
 constexpr BYTE kReadBattery = 0x65;
+constexpr BYTE kStateUnset = 0;  // on battery, on some V9 PRO firmware
 constexpr BYTE kStateDischarge = 2;
 constexpr BYTE kStateCharging = 3;
 constexpr BYTE kStateFull = 4;
@@ -33,14 +37,15 @@ constexpr BYTE kHeadsetOff = 0x0A;  // 55 0A: headset off
 enum class Reply { None, Off, Level };
 
 // One input report (r[0] = report ID) carrying the BLK battery frame, queried or pushed.
-Reply ParseBattery(const std::vector<BYTE>& r, int& percent, bool& charging, bool& full) {
+Reply ParseBattery(const std::vector<BYTE>& r, bool acceptUnset, int& percent, bool& charging, bool& full) {
     if (r.size() >= 2 && r[0] == kReportId && r[1] == kHeadsetOff) return Reply::Off;
     if (r.size() < 4 || r[0] != kReportId || r[1] != kReadBattery) return Reply::None;
     const BYTE state = r[3];
     if (state == kStateSleep) return Reply::Off;
     // Only the four documented states are BLK. XIBERIA hardware (vendor 36F9) is skipped by the
     // auto-detect family gate (BlkSkipsOther), because it puts the level in another byte.
-    if (state != kStateDischarge && state != kStateCharging && state != kStateFull) return Reply::None;
+    const bool unset = acceptUnset && state == kStateUnset && r[2] >= 1;
+    if (!unset && state != kStateDischarge && state != kStateCharging && state != kStateFull) return Reply::None;
     if (r[2] > 100) return Reply::None;
     percent = r[2];
     charging = state == kStateCharging;
@@ -49,7 +54,7 @@ Reply ParseBattery(const std::vector<BYTE>& r, int& percent, bool& charging, boo
 }
 
 // Reply::None with `opened` set means the dongle is there but did not answer.
-Reply QueryBattery(const HidColl& c, int& percent, bool& charging, bool& full, bool& opened) {
+Reply QueryBattery(const HidColl& c, bool acceptUnset, int& percent, bool& charging, bool& full, bool& opened) {
     HidDev d;
     opened = d.Open(c);
     if (!opened) return Reply::None;
@@ -61,7 +66,7 @@ Reply QueryBattery(const HidColl& c, int& percent, bool& charging, bool& full, b
         while ((LONGLONG)end - (LONGLONG)GetTickCount64() > 0) {
             int left = (int)((LONGLONG)end - (LONGLONG)GetTickCount64());
             if (d.Read(r, left) < 0) break;
-            Reply got = ParseBattery(r, percent, charging, full);
+            Reply got = ParseBattery(r, acceptUnset, percent, charging, full);
             if (got != Reply::None) return got;
         }
     }
@@ -73,7 +78,7 @@ Reply QueryBattery(const HidColl& c, int& percent, bool& charging, bool& full, b
 BlkReading BlkQuery(const HidColl& collection) {
     BlkReading reading;
     bool opened = false;  // set by the query, not needed here
-    Reply got = QueryBattery(collection, reading.percent, reading.charging, reading.full, opened);
+    Reply got = QueryBattery(collection, false, reading.percent, reading.charging, reading.full, opened);
     reading.answered = got != Reply::None;
     reading.off = got == Reply::Off;
     return reading;
@@ -86,7 +91,7 @@ void PollMchoseV9Pro(PollContext& ctx) {
          })) {
         int pct = -1;
         bool chg = false, full = false, opened = false;
-        Reply got = QueryBattery(*c, pct, chg, full, opened);
+        Reply got = QueryBattery(*c, true, pct, chg, full, opened);
         if (!opened) continue;
 
         DeviceStatus s;

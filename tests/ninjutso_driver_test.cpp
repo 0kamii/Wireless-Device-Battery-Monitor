@@ -120,7 +120,8 @@ bool HidDev::GetFeature(BYTE id, std::vector<BYTE>& out) {
     replies.pop_front();
     return true;
 }
-std::wstring HidProduct(const HidColl&) { return L"Ninjutso Ten Air"; }
+std::wstring product = L"Ninjutso Ten Air";
+std::wstring HidProduct(const HidColl&) { return product; }
 std::wstring Hex4(USHORT value) {
     wchar_t s[8];
     swprintf(s, 8, L"%04X", value);
@@ -192,6 +193,31 @@ int main() {
         CHECK(ctx.out.size() == 1 && ctx.out[0].percent == pct && ctx.out[0].charging);
         CHECK(ctx.out[0].via == L"USB cable" && ctx.IsClaimed(0x093A, 0xE020));
     }
+
+    // Sora V3: the receiver is asked whether the mouse is online first, the cable is not.
+    product.clear();
+    ctx = PollTenRun({ TenReply(0x13, 1), TenReply(0x12, 81), TenReply(0x11, 0) }, TenColl(0xEB02));
+    CHECK(ctx.out.size() == 1 && ctx.IsClaimed(0x093A, 0xEB02) && writes.size() == 3);
+    CHECK(ctx.out[0].percent == 81 && !ctx.out[0].charging && ctx.out[0].name == L"Ninjutso Sora V3");
+    CHECK(ctx.out[0].via == L"2.4 GHz receiver" && ctx.out[0].key == L"ninjutso-ten:EB02");
+    ctx = PollTenRun({ TenReply(0x13, 0), TenReply(0x12, 81), TenReply(0x11, 0) }, TenColl(0xEB02));
+    CHECK(ctx.out.empty() && writes.size() == 1);
+    ctx = PollTenRun({ TenReply(0x12, 82), TenReply(0x11, 1) }, TenColl(0xE010));
+    CHECK(ctx.out.size() == 1 && writes.size() == 2 && writes[0][1] == 0x12 && writes[1][1] == 0x11);
+    CHECK(ctx.out[0].percent == 82 && ctx.out[0].charging && ctx.out[0].via == L"USB cable");
+    {   // The receiver's 64-byte feature collections on FF00 / FF01 / FF02 are never asked.
+        PollContext sora;
+        for (USHORT page : { 0xFF00, 0xFF01, 0xFF02 }) {
+            auto c = TenColl(0xEB02);
+            c.caps.UsagePage = page;
+            c.caps.FeatureReportByteLength = 64;
+            sora.colls.push_back(c);
+        }
+        opens = 0;
+        PollNinjutso(sora);
+        CHECK(opens == 0 && sora.out.empty() && sora.claimed.empty());
+    }
+    product = L"Ninjutso Ten Air";
 
     auto tenWrongId = TenReply(0x13, 1);
     tenWrongId[0] = 7;

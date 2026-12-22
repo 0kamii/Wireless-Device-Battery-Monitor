@@ -15,13 +15,24 @@
 //  * About 1 query in 100 is dropped and never answered (measured: none of those answered within 3 s),
 //    so the query is resent; Command Center likewise retries. A headset that still does not answer is
 //    left out of the results so the tray keeps its last level for graceSec instead of flickering.
+// The Alienware Pro Wireless Gaming Headset's dongle (413C:A529) has the same collection (interface 5,
+// FF13:0001, 62-byte reports), so it gets the same query. That is inferred from the layout, not confirmed on
+// one; a reply without the right header and checksum is ignored.
 // In Bluetooth mode (413C:A514) Windows keeps the level itself, so PollBluetooth covers it.
 #include "drivers.h"
 
 #include <algorithm>
 
 namespace {
-constexpr USHORT kVendor = 0x413C, kAw920hDongle = 0xA515;
+constexpr USHORT kVendor = 0x413C;
+struct Dongle {
+    USHORT pid;
+    const wchar_t* name;
+};
+constexpr Dongle kDongles[] = {
+    { 0xA515, L"Alienware AW920H" },
+    { 0xA529, L"Alienware Pro Wireless Headset" },  // untested
+};
 constexpr BYTE kRequestId = 0x06, kReplyId = 0x07;
 constexpr BYTE kBatteryCmd0 = 0xC0, kBatteryCmd1 = 0x0A;
 constexpr int kAttempts = 3;
@@ -73,26 +84,28 @@ Battery QueryBattery(HidDev& d) {
 }  // namespace
 
 void PollAlienware(PollContext& ctx) {
-    if (ctx.IsClaimed(kVendor, kAw920hDongle)) return;
-    for (const HidColl* c : ctx.Find(kVendor, kAw920hDongle, IsVendorCollection)) {
-        HidDev d;
-        if (!d.Open(*c)) continue;
-        Battery b = QueryBattery(d);
-        if (b.percent < 0) {
-            // Headset off, out of range, or every query dropped: leave it out (the tray keeps the last
-            // level for graceSec, then removes it) and keep the generic fallbacks off this dongle.
-            ctx.Claim(kVendor, kAw920hDongle);
+    for (const Dongle& dongle : kDongles) {
+        if (ctx.IsClaimed(kVendor, dongle.pid)) continue;
+        for (const HidColl* c : ctx.Find(kVendor, dongle.pid, IsVendorCollection)) {
+            HidDev d;
+            if (!d.Open(*c)) continue;
+            Battery b = QueryBattery(d);
+            if (b.percent < 0) {
+                // Headset off, out of range, or every query dropped: leave it out (the tray keeps the last
+                // level for graceSec, then removes it) and keep the generic fallbacks off this dongle.
+                ctx.Claim(kVendor, dongle.pid);
+                break;
+            }
+            DeviceStatus s;
+            s.key = L"alienware:" + Hex4(dongle.pid);
+            s.name = dongle.name;
+            s.kind = DeviceKind::Headset;
+            s.via = L"2.4 GHz dongle";
+            s.percent = b.percent;
+            s.charging = b.charging;
+            s.graceSec = 180;
+            ctx.Add(s, kVendor, dongle.pid);
             break;
         }
-        DeviceStatus s;
-        s.key = L"alienware:" + Hex4(kAw920hDongle);
-        s.name = L"Alienware AW920H";
-        s.kind = DeviceKind::Headset;
-        s.via = L"2.4 GHz dongle";
-        s.percent = b.percent;
-        s.charging = b.charging;
-        s.graceSec = 180;
-        ctx.Add(s, kVendor, kAw920hDongle);
-        break;
     }
 }

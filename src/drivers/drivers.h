@@ -118,7 +118,7 @@ void PollPlantronics(PollContext& ctx);   // Poly / Plantronics headsets behind 
 void PollVaxee(PollContext& ctx);     // VAXEE 4K receiver / NP-01S V2 cable, read-only battery commands
 void PollWlmouse(PollContext& ctx);   // WLMouse Beast X family and Beast G (VID 36A7)
 void PollFinalmouse(PollContext& ctx);  // Finalmouse UltralightX / Starlight X dongles (VID 361D), read-only GETs
-void PollNinjutso(PollContext& ctx);  // Sora V2 (1915:AE1C 1K receiver, AE11 cable) and Ten / Ten Air (093A:EB01 / 093A:E020)
+void PollNinjutso(PollContext& ctx);  // Sora V2 (1915:AE1C 1K receiver, AE11 cable) Ten / Ten Air (093A:EB01 / E020), Sora V3 (093A:EB02 / E010)
 void PollSprime(PollContext& ctx);    // Sprime PM1 (1915:AC1C / AD8C receivers, AC11-AC13 cable)
 void PollRawm(PollContext& ctx);      // RAWM mice (Leviathan V4, ES21, ...) and SADES Dagger (1915:23xx, RAWM HUB protocol)
 void PollBloody(PollContext& ctx);    // Bloody Wireless M-Esport mice (R72 / R73 / R76 / R77, VID 1956, E-Signal protocol)
@@ -207,7 +207,7 @@ void PollAkko(PollContext& ctx);       // Akko V9 Dash Pro / Dash V9 Ultra recei
 void PollAkkoKeyboard(PollContext& ctx);  // Akko "2.4G Wireless Keyboard" receiver (25A7:2420)
 void PollSoundcore(PollContext& ctx);  // Anker Soundcore Bluetooth headphones / earbuds (RFCOMM)
 void PollMoondrop(PollContext& ctx);   // MOONDROP GM01 Pro headset (WalkPlay 2.4 GHz dongle)
-void PollAlienware(PollContext& ctx);  // Alienware AW920H headset on its 2.4 GHz dongle (413C:A515)
+void PollAlienware(PollContext& ctx);  // Alienware AW920H (413C:A515) and Pro Wireless (413C:A529) headsets on their 2.4 GHz dongles
 void PollPressPlayIcarus(PollContext& ctx);  // ICARUS V2 Nearlink on its 7768:6434 receiver
 void PollScyrox(PollContext& ctx);        // Scyrox V12M on its 2.4 GHz receiver (395A:0006), read-only profile read
 void PollPwnage(PollContext& ctx);        // PUC Pro Symm 3 Wireless Mouse (3662:2012) on its 2.4 GHz dongle, report 08 battery query

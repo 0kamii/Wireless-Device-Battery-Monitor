@@ -1,6 +1,7 @@
 // Exercise the production MCHOSE first-generation headset driver (291D:385D dongle, "BLK" protocol)
 // with simulated replies; no hardware access.
 #include "../src/drivers/drivers.h"
+#include "../src/drivers/family_readers.h"
 
 #include <algorithm>
 #include <cassert>
@@ -142,6 +143,18 @@ int main() {
     // An unknown state byte is not a level.
     ctx = Poll({ Reply(30, 0x07) });
     assert(ctx.out.size() == 1 && ctx.out[0].asleep && ctx.out[0].percent == -1);
+
+    // Some V9 PRO firmware sends state 0 on battery (55 65 28 00 = 40%). Without a level it is no reading,
+    // and the shared auto-detect reader does not take it at all.
+    ctx = Poll({ Reply(40, 0) });
+    assert(ctx.out.size() == 1 && ctx.out[0].percent == 40 && !ctx.out[0].asleep && !ctx.out[0].charging && !ctx.out[0].full);
+    for (BYTE level : { 0, 101 }) {
+        ctx = Poll({ Reply(level, 0) });
+        assert(ctx.out.size() == 1 && ctx.out[0].asleep && ctx.out[0].percent == -1);
+    }
+    pending = { Reply(40, 0) };
+    writes = 0;
+    assert(!BlkQuery(Collection()).answered);
 
     // A different collection layout on the same id is not this protocol (e.g. the FF21 interface).
     ctx = Poll({ Reply(40, 2) }, Collection(0xFF21, 0x0001));

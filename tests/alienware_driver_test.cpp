@@ -234,6 +234,25 @@ int main() {
         CHECK(ctx.out.size() == 1 && ctx.out[0].graceSec >= 60);
     }
 
+    current = "Pro Wireless Gaming Headset dongle: same query, own name and key";
+    {
+        auto ctx = Context();
+        for (auto& c : ctx.colls) c.pid = 0xA529;
+        replies = { kBusy, Battery(73, 1) };
+        PollAlienware(ctx);
+        CHECK(ctx.out.size() == 1 && ctx.IsClaimed(0x413C, 0xA529) && !ctx.IsClaimed(0x413C, 0xA515));
+        CHECK(lastSend == Report({ 0x06, 0xC0, 0x0A }));
+        if (ctx.out.size() == 1) {
+            const auto& s = ctx.out[0];
+            CHECK(s.percent == 73 && s.charging && s.kind == DeviceKind::Headset);
+            CHECK(s.key == L"alienware:A529" && s.name == L"Alienware Pro Wireless Headset");
+        }
+        ctx = Context();
+        for (auto& c : ctx.colls) c.pid = 0xA529;
+        PollAlienware(ctx);
+        CHECK(ctx.out.empty() && ctx.IsClaimed(0x413C, 0xA529));
+    }
+
     current = "strict matching: no I/O to other devices or collections";
     for (int field = 0; field < 7; ++field) {
         auto ctx = Context();
