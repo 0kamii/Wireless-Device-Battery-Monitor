@@ -38,6 +38,7 @@ set(WB_PORTABLE_DRIVERS
     finalmouse.cpp
     flydigi.cpp
     fractal.cpp
+    gamebooster.cpp
     gamesir.cpp
     gamesir_sapjoy.cpp
     gamesir_sapjoy_protocol.cpp

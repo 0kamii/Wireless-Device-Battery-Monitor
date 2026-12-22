@@ -55,6 +55,7 @@ DRIVERS := \
     src/drivers/finalmouse.cpp \
     src/drivers/flydigi.cpp \
     src/drivers/fractal.cpp \
+    src/drivers/gamebooster.cpp \
     src/drivers/gamesir.cpp \
     src/drivers/gamesir_sapjoy.cpp \
     src/drivers/gamesir_sapjoy_protocol.cpp \
