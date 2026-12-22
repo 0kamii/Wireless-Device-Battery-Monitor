@@ -141,7 +141,7 @@ void PollRoyalKludge(PollContext& ctx);  // Royal Kludge MG6 Pro (VID 2E3C, QiWa
 void PollMchoseG3(PollContext& ctx);  // MCHOSE G3 V2 wireless mouse (VID 3837)
 void PollMsi(PollContext& ctx);       // MSI wireless mice: VERSA 300 ELITE, CLUTCH GM31 / GM41
 void PollMchoseModern(PollContext& ctx);  // MCHOSE modern mice and K87 V3 / G98 V3 keyboards (3837:1015)
-void PollXiaomi(PollContext& ctx);  // Xiaomi Mi Mouse 4 Pro receiver (2717:50FC), passive FF03 status frames
+void PollXiaomi(PollContext& ctx);  // Xiaomi Mi Mouse 4 Pro receiver (2717:50FC), read-only FF03 battery query
 void PollMchoseHeadset(PollContext& ctx);  // MCHOSE V9 Pro 2 headset (3837:6011, M HUB "MC" protocol)
 void PollMchoseV9Pro(PollContext& ctx);  // MCHOSE V9 / V9 PRO / S9 PRO / G9 PRO headset dongle (291D:385D, "BLK" protocol)
 void PollMchoseV9Turbo(PollContext& ctx);  // MCHOSE V9 Turbo+ / V9 Turbo / V9 Turbo Headset (3837:6009/600A/600D, bare "65 01" frame)
@@ -189,7 +189,7 @@ void PollGameSirCyclone(PollContext& ctx);  // Cyclone 2 (XInput mode)
 void PollGameSirSapjoy(PollContext& ctx);  // Tarantula Pro / NovaPro (Super Nova, T4NPro) on the SAPJoy 0xFFA0 frame
 void PollGameSirBle(PollContext& ctx);  // Cyclone Pro / G8+, battery over Bluetooth LE (service 0x8650)
 void Poll8BitDo(PollContext& ctx);     // Ultimate 2 Wireless in D-input mode (2DC8:6012)
-void PollBeitong(PollContext& ctx);    // BEITONG KP20 / KP40D on their 2.4 GHz receivers (20BC:5128, 20BC:515C, XInput mode)
+void PollBeitong(PollContext& ctx);    // BEITONG KP20 / KP40D / KP70 / KP40 on their 2.4 GHz receivers (20BC, XInput mode)
 void PollAirPods(PollContext& ctx);   // Apple AirPods / Beats (AAP L2CAP 1% via bridge driver, or BLE fallback)
 void ShutdownAirPods();
 std::wstring DumpAirPodsStatus();
