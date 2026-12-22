@@ -3,8 +3,8 @@
 //    output report B5 [06],
 //    reply report B4, byte 20 = level (+128 while charging). The cable (FFF1) reports no battery.
 //    From github.com/Jacobz888/LGSTrayBattery-MotospeedX6.
-//  * Xenta receivers (Delux M900 Pro, Attack Shark X6 / R1 / X11 / X3 Max / V3 Pro / V6; VID 1D57): the receiver
-//    broadcasts input report 03 on usage page 000A every ~2 s: [03][model][40][state][percent],
+//  * Xenta receivers (Delux M900 Pro, Attack Shark X6 / R1 / X11 / X3 Max / V3 Pro / V6 / G3 Pro; VID 1D57):
+//    the receiver broadcasts input report 03 on usage page 000A every ~2 s: [03][model][40][state][percent],
 //    state 2 = full, 3 = charging (percent frozen). From github.com/AeonArcHQ/omarchy-delux-m900.
 //    The Attack Shark V6 (model 24) sends 41 instead of 40 in byte 2 ("03 24 41 01 64" on battery at
 //    100%, read from a 1D57:FA60 receiver), so both values are accepted.
@@ -124,7 +124,7 @@ void PollMotospeed(PollContext& ctx) {
     }
 }
 
-// Xenta receiver (1D57:FA60, FA61, FA65; cable FA55 / 2155), used by Delux and Attack Shark mice.
+// Xenta receiver (1D57:FA60, FA61, FA65; cable FA55 / 2155 / 2015 / 212C), used by Delux and Attack Shark mice.
 // FA61 is reported by an Attack Shark X6 (device request #2544, untested): same 000A:0000 collection
 // and the model code 0x10 already listed below for the X6 / R1.
 // M900 Pro reports model 30/event 40 (documented) and model 50/event 41 (captured from hardware).
@@ -151,6 +151,8 @@ const XentaModel kXentaModels[] = {
     { 0x4E, L"Attack Shark X3 Max", false },
     { 0xE5, L"Attack Shark V3 Pro", false },
     { 0x24, L"Attack Shark V6", false },
+    // "03 0E 40 01 4F" on 1D57:FA60, "03 0E 40 03 51" on cable 1D57:212C (hardware-tested).
+    { 0x0E, L"Attack Shark G3 Pro", false },
     { 0x08, L"Attack Shark X8 Pro", false },
     { 0x47, L"IO Nova SE", false },  // "03 47 40 01 64" on 1D57:FA60, from issue #3350
     { 0x10, L"Attack Shark X6 / R1", true },  // level reported in tens (0-10)
@@ -178,7 +180,8 @@ bool IsXentaStatus(const HidColl& c) {
 
 void PollXenta(PollContext& ctx) {
     // 2015: the IO Nova SE on its USB cable, which sends the receiver's frames itself (interface 2, 000A).
-    const USHORT pids[] = { 0xFA60, 0xFA61, 0xFA65, 0xFA55, 0x2155, 0x2015 };
+    // 212C: the Attack Shark G3 Pro on its USB cable (interface 2, 000A; level frozen while charging).
+    const USHORT pids[] = { 0xFA60, 0xFA61, 0xFA65, 0xFA55, 0x2155, 0x2015, 0x212C };
     std::set<std::wstring> present;
     for (USHORT pid : pids) {
         if (ctx.IsClaimed(0x1D57, pid)) continue;
@@ -230,7 +233,7 @@ void PollXenta(PollContext& ctx) {
                 GetTickCount64() - l.ardorConfirmedAt <= 45000;
             if (l.last.empty()) continue;
             if (!ardorActive && GetTickCount64() - l.lastFrameAt > 15000) continue;  // other Xenta / stale
-            bool cable = pid == 0xFA55 || pid == 0x2155 || pid == 0x2015;
+            bool cable = pid == 0xFA55 || pid == 0x2155 || pid == 0x2015 || pid == 0x212C;
             xenta_protocol::BatteryReport frame;
             if (!xenta_protocol::ParseBatteryReport(l.last, frame)) continue;
             BYTE code = frame.model, st = frame.state, level = frame.level;

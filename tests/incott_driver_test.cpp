@@ -294,6 +294,34 @@ int main() {
     ctx = Poll({ xenta });
     s = Find(ctx, L"xenta:FA60");
     CHECK(s && s->percent == 70 && !s->asleep);
+    ctx = Poll({});
+
+    // 16. Attack Shark G3 Pro on 1D57:FA60 (79% on battery) and on USB cable 1D57:212C (charging, frozen level).
+    const std::vector<BYTE> g3Pro79 = { 0x03, 0x0E, 0x40, 0x01, 0x4F };
+    fakes[L"xenta"] = FakeColl{ {}, { g3Pro79, g3Pro79 } };
+    ctx = Poll({ xenta });
+    s = Find(ctx, L"xenta:FA60");
+    CHECK(s && s->name == L"Attack Shark G3 Pro" && s->percent == 79 && !s->charging && !s->asleep &&
+          s->via == L"2.4 GHz receiver" && s->kind == DeviceKind::Mouse && ctx.IsClaimed(0x1D57, 0xFA60));
+    ctx = Poll({});
+
+    HidColl xentaCable;
+    xentaCable.vid = 0x1D57;
+    xentaCable.pid = 0x212C;
+    xentaCable.path = L"xenta-cable";
+    xentaCable.caps.UsagePage = 0x000A;
+    xentaCable.caps.InputReportByteLength = 5;
+    const std::vector<BYTE> g3ProCable = { 0x03, 0x0E, 0x40, 0x03, 0x51 };
+    fakes[L"xenta-cable"] = FakeColl{ {}, { g3ProCable, g3ProCable } };
+    ctx = Poll({ xentaCable });
+    s = Find(ctx, L"xenta:212C");
+    CHECK(s && s->name == L"Attack Shark G3 Pro" && s->charging && s->percent == -1 && !s->asleep &&
+          s->via == L"USB cable" && s->kind == DeviceKind::Mouse && ctx.IsClaimed(0x1D57, 0x212C));
+    fakes[L"xenta-cable"].inputs = { { 0x03, 0x0E, 0x40, 0x02, 0x64 } };
+    ctx = Poll({ xentaCable });
+    s = Find(ctx, L"xenta:212C");
+    CHECK(s && s->charging && s->percent == -1 && !s->asleep);
+    ctx = Poll({});
 
     std::puts("incott_driver_test: all passed");
     return 0;
