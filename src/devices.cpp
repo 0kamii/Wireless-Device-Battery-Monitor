@@ -143,6 +143,7 @@ std::vector<DeviceStatus> PollAllDevices() {
     PollHyperX(ctx);
     PollLogitechG435(ctx);  // before the HID++ driver, which shares the vendor id
     PollLogitechG435Acb(ctx);  // likewise
+    PollGraphite(ctx);  // same 4C4A:4155 receiver as the G435; claims only when the headset answers
     PollLogitechG435Jieli(ctx);
     PollLogitechG735(ctx);  // likewise
     PollLogitechCenturion(ctx);  // likewise

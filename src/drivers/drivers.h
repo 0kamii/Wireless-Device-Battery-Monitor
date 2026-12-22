@@ -168,6 +168,7 @@ void PollChimera(PollContext& ctx);      // Chimera V2 mouse (3554:F512, before 
 void PollHecateG5mPro(PollContext& ctx);  // G5M PRO Dual 8K (35BB:D3F9 receiver / D3F8 USB)
 void PollKysona(PollContext& ctx);    // also Pulsar, ATK / VXE, Hitscan Hyperlight
 void PollHyperX(PollContext& ctx);
+void PollGraphite(PollContext& ctx);  // IO Graphite 2 Pro Wireless on the Jieli 4C4A:4155 receiver (FF22 mailbox)
 void PollLogitechG435Jieli(PollContext& ctx);  // G435 on the Jieli 4C4A:4155 receiver: Bluetooth-calibrated estimate (PR #632)
 void PollLogitechG435(PollContext& ctx);  // G435 headset on the 046D:0ADF dongle (not HID++)
 void PollLogitechG435Acb(PollContext& ctx);  // G435 headset on the older 046D:0ACB dongle: rare, audio-gated reads
