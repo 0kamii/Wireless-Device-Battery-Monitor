@@ -3,11 +3,15 @@
 #include <cstdint>
 #include <vector>
 
-// JBL Portable AA protocol, Flip 7 PID 2107. Reference:
+// JBL Portable AA protocol, Flip 7 (PID 2107) and Charge 6 (PID 20E3). Reference:
 // https://github.com/ffrafat/JBLControl/blob/main/docs/PROTOCOL-FLIP7.md
+// Charge 6 (20E3) hardware-verified over BLE: AA 12 04 00 42 20 E3 (PID),
+// AA 12 03 00 44 64 (100%, not charging), AA 12 08 00 48 <mac>.
 namespace jbl_speaker {
 constexpr uint8_t request[] = {0xAA, 0x11, 0x00};
-constexpr uint16_t product = 0x2107;
+constexpr uint16_t product = 0x2107;  // JBL Flip 7
+constexpr uint16_t charge6 = 0x20E3;  // JBL Charge 6
+inline bool IsSupportedProduct(uint16_t pid) { return pid == product || pid == charge6; }
 struct Info {
     int percent = -1;
     bool charging = false;

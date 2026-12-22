@@ -1,4 +1,4 @@
-// JBL Flip 7 (Harman 0057, PID 2107), BLE control service.
+// JBL Flip 7 (Harman 0057, PID 2107) and JBL Charge 6 (Harman 0057, PID 20E3), BLE control service.
 // Read-only speaker-info request AA 11 00; no EQ, modes or firmware writes.
 // Protocol: https://github.com/ffrafat/JBLControl/blob/main/docs/PROTOCOL-FLIP7.md
 // WinRT ABI follows Windows SDK IDL, as in airpods.cpp (MinGW has no GATT projections).
@@ -204,7 +204,7 @@ struct RadioInit {
     ~RadioInit(){if(SUCCEEDED(hr)) RoUninitialize();}
 };
 const DEVPROPKEY kConnected={{0x83DA6326,0x97A6,0x4088,{0x94,0x53,0xA1,0x92,0x3F,0x57,0x3B,0x29}},15};
-struct Speaker { std::wstring name,key; UINT64 address; };
+struct Speaker { std::wstring name,key; UINT64 address; uint16_t expectedPid; };
 std::vector<Speaker> Speakers(){
     std::vector<Speaker> out;
     HDEVINFO di=SetupDiGetClassDevsW(nullptr,L"BTHENUM",nullptr,DIGCF_ALLCLASSES|DIGCF_PRESENT);
@@ -220,10 +220,13 @@ std::vector<Speaker> Speakers(){
         if(!SetupDiGetDevicePropertyW(di,&dd,&DEVPKEY_Device_FriendlyName,&t,reinterpret_cast<PBYTE>(name),sizeof(name),nullptr,0)
             ||t!=DEVPROP_TYPE_STRING) continue;
         std::wstring n=name;for(auto& c:n)c=towlower(c);
-        if(n.find(L"jbl flip 7")==std::wstring::npos) continue;
+        uint16_t expectedPid=0;
+        if(n.find(L"jbl flip 7")!=std::wstring::npos) expectedPid=jbl_speaker::product;
+        else if(n.find(L"jbl charge 6")!=std::wstring::npos) expectedPid=jbl_speaker::charge6;
+        else continue;
         std::wstring hex(inst+12,12); wchar_t* end=nullptr;
         UINT64 addr=wcstoull(hex.c_str(),&end,16);
-        if(addr&&!*end) out.push_back({name,L"jbl-speaker:"+hex,addr});
+        if(addr&&!*end) out.push_back({name,L"jbl-speaker:"+hex,addr,expectedPid});
     }
     SetupDiDestroyDeviceInfoList(di);
     return out;
@@ -260,7 +263,9 @@ struct ScanHandler : CallbackBase {
                 BYTE* p=nullptr;UINT32 len=0;
                 if(FAILED(view->GetAt(i,md.out()))||!md||FAILED(md->get_Data(buf.out()))||!buf||
                    FAILED(buf->get_Length(&len))||len<2||!As(buf.p,IID_BufferByteAccess,bytes)||
-                   FAILED(bytes->Buffer(&p))||!p||p[0]!=0x07||p[1]!=0x21)continue;
+                   FAILED(bytes->Buffer(&p))||!p)continue;
+                uint16_t mfrPid=static_cast<uint16_t>(p[0]|(p[1]<<8));
+                if(!jbl_speaker::IsSupportedProduct(mfrPid))continue;
                 Candidate c{};
                 if(FAILED(a->get_BluetoothAddress(&c.addr)))continue;
                 a->get_RawSignalStrengthInDBm(&c.rssi);c.type=-1;
@@ -299,7 +304,21 @@ std::vector<Candidate> Scan(){
     EventRegistrationToken token{};
     watcher->put_ScanningMode(1);
     if(FAILED(watcher->add_Received(handler.p,&token)))return {};
-    if(SUCCEEDED(watcher->Start())){Sleep(2500);watcher->Stop();}
+    if(SUCCEEDED(watcher->Start())){
+        // Wait up to 10 s for intermittent BLE adverts (e.g. Charge 6), stopping shortly after a match.
+        const ULONGLONG deadline=GetTickCount64()+10000;
+        ULONGLONG matchAt=0;
+        while(GetTickCount64()<deadline){
+            Sleep(100);
+            bool hasMatch=false;
+            {std::lock_guard<std::mutex> lock(handler->lock);hasMatch=!handler->candidates.empty();}
+            if(hasMatch){
+                if(!matchAt) matchAt=GetTickCount64();
+                else if(GetTickCount64()-matchAt>=500) break;
+            }
+        }
+        watcher->Stop();
+    }
     watcher->remove_Received(token);
     std::vector<Candidate> out;
     {std::lock_guard<std::mutex> lock(handler->lock);for(auto& kv:handler->candidates)out.push_back(kv.second);}
@@ -358,7 +377,7 @@ bool Query(const Candidate& c,const Speaker& speaker,DeviceStatus& status,ULONGL
         {
             std::lock_guard<std::mutex> lock(handler->lock);
             const auto& info=handler->info;
-            if(info.pid==jbl_speaker::product&&info.percent>=0&&
+            if(info.pid==speaker.expectedPid&&info.percent>=0&&
                 (c.addr==speaker.address||info.address==speaker.address||ReverseAddress(info.address)==speaker.address)){
                 status.name=speaker.name;status.key=speaker.key;status.kind=DeviceKind::Speaker;
                 status.percent=info.percent;status.charging=info.charging;status.via=L"Bluetooth LE";status.graceSec=120;
@@ -424,12 +443,16 @@ void PollJblSpeaker(PollContext& ctx) {
                 for (;;) {
                     PollContext c;
                     RefreshJblSpeakers(c);
+                    const bool connected = !Speakers().empty();
                     {
                         std::lock_guard<std::mutex> g2(lock);
-                        cached = c.out;
-                        cachedAt = GetTickCount64();
+                        if (!c.out.empty() || !connected) {
+                            cached = c.out;
+                            cachedAt = GetTickCount64();
+                        }
                     }
-                    Sleep(60 * 1000);
+                    // Retry sooner if a paired speaker is connected but hasn't reported yet.
+                    Sleep((c.out.empty() && connected ? 10 : 60) * 1000);
                 }
             }, nullptr, 0, nullptr);
             if (t) CloseHandle(t);
