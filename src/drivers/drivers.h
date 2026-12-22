@@ -198,6 +198,7 @@ void PollMoondrop(PollContext& ctx);   // MOONDROP GM01 Pro headset (WalkPlay 2.
 void PollAlienware(PollContext& ctx);  // Alienware AW920H headset on its 2.4 GHz dongle (413C:A515)
 void PollPressPlayIcarus(PollContext& ctx);  // ICARUS V2 Nearlink on its 7768:6434 receiver
 void PollScyrox(PollContext& ctx);        // Scyrox V12M on its 2.4 GHz receiver (395A:0006), read-only profile read
+void PollPwnage(PollContext& ctx);        // PUC Pro Symm 3 Wireless Mouse (3662:2012) on its 2.4 GHz dongle, report 08 battery query
 void PollLogitechCenturion(PollContext& ctx);  // G PRO X 2 / G522 / ASTRO A20 X (046D:0AF7 / 0B18 / 0B35), Centurion on FFA0
 void PollLogitechG321(PollContext& ctx);       // G321 LIGHTSPEED (046D:0B39), FF00:0212 relay
 void PollSonyPulse3d(PollContext& ctx);        // PULSE 3D (054C:0D5E), Gold / Platinum wireless (12BA:0035 / 0050), listen-only
