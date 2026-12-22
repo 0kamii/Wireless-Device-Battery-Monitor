@@ -87,6 +87,7 @@ set(WB_PORTABLE_DRIVERS
     rog.cpp
     rongyuan.cpp
     royal_kludge.cpp
+    scuf.cpp
     scyrox.cpp
     semico.cpp
     sinowealth_receiver.cpp

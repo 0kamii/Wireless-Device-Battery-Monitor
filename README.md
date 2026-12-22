@@ -176,6 +176,7 @@ Redragon M602-KS battery percentage was verified on the 2.4 GHz receiver (`258A:
 | **ROCCAT** | Syn Max Air headset on its 2.4 GHz receiver (`1E7D:3A3F`, tested); Kone XP Air on its dongle (`1E7D:2CB6`) or cable (`1E7D:2CB2`) | Swarm's status request `8A 07 06 01` on the receiver's `FF00` collection; voltage with a measured discharge curve, coarse level while charging. Kone XP Air: 30-byte feature report `06` on `FF03:FF00`, command `0x44` (level rounded to 10 by the firmware); the dongle needs Swarm's read-only link check first |
 | **SteelSeries** | Arctis 1/7/7+/9/Pro/Pro Wireless, Arctis Nova 3P/5/7/7X/7P/Pro Wireless (including `1038:225D`), Arctis Nova Elite (base station `1038:2244`), GameBuds; Aerox 3/5/9 Wireless (Aerox 5 Destiny 2 Lightfall Edition `1038:185C`/`185E` (untested), Aerox 5 Diablo IV `1038:1860`, untested), Aerox 3 Wireless CS2 Dragon Lore Edition (receiver `1038:1878`, cable `187A`), Aerox 3 Wireless Gen 2 (receiver `1038:1890`, cable `1892`), Prime Wireless, Prime Mini Wireless (receiver `1038:1848` tested by a user, cable `184A` untested), Rival 3 Wireless (Gen 2), Rival 650, Rival Pro | Vendor HID reports; Aerox/Prime and Rival 650 share one entry across receiver and USB cable, preferring the cable reading when both answer |
 | **Corsair** | Void / Void Pro / Void Elite / HS70 / HS80 wireless; Bragi devices (Virtuoso, Void V2, HS80 MAX, Slipstream mice and keyboards, including the newer Slipstream receiver `1B1C:2B00`, e.g. Scimitar Elite SE Wireless, and Dark Core RGB Pro SE); Sabre V2 Pro Ultralight Wireless (`1B1C:2B2A`), Sabre v2 PRO WIRELESS MG (`1B1C:2B34`, untested) | Vendor HID reports, Bragi `GET` (read-only), Compx 17-byte battery protocol (read-only) |
+| **SCUF** | Nemesis Pro / Nemesis Pro 8K on the PC Wireless Performance Dongle (`1B1C:3A41` with the controller linked, `3A42` without; tested), or on its USB cable (`1B1C:3A3F` / `3A40`, untested) | SCUF Blitzwave transport on `FF42:0001`: session request, battery status (command 29), session release (read-only) |
 | **Cooler Master** | MM712, MM731 (2.4 GHz dongle or USB cable) | Vendor HID status report (read-only) |
 | **CROCIRIS** | X7 / X7 Ultra Max through its "X7 Receiver 8K" (`36F9:AA20`, tested) | The vendor's own WebHID driver protocol: `AA` / `55` framed `0x12` device-status query on the `FF0A:0001` collection (read-only) |
 | **XIBERIA** | K03S Wireless 7.1 on its `36F9:C001` 2.4 GHz receiver (Windows, hardware-tested) | Read-only BLK battery query on `FF90:0001`; discharging percentage and charging detection verified. Charging percentage withheld; other K03S receiver variants excluded ([protocol notes](docs/xiberia-k03s.md)) |
@@ -356,6 +357,7 @@ These reports cover the listed connection modes and behaviors; battery confirmat
 - MCHOSE K7 Ultra (receiver `3837:1001`)
 - MCHOSE K7 V2 Ultra+ (receiver `3837:1014` and USB cable `3837:4028`; charging shown while plugged in)
 - Corsair Sabre V2 Pro Ultralight (2.4 GHz receiver `1B1C:2B2A`; battery reading verified)
+- SCUF Nemesis Pro 8K (PC Wireless Performance Dongle `1B1C:3A41`; level and charging matched the SCUF Nemesis Pro Companion App)
 - Chimera V2 (receiver `3554:F512`; battery level and charging read)
 - Machenike L7 Arctic / L7 Mix (`248A:FF4C` receiver and `248A:FF4E` cable), including charging and cable/receiver duplicate suppression. Bluetooth and low-battery/full-charge boundaries were not hardware-tested.
 - MCHOSE V9 Pro 2 (`3837:6011` dongle); battery level read, charging and sleep untested.
@@ -673,6 +675,7 @@ The protocols come from these projects' research:
 - [SDL's 8BitDo HID driver](https://github.com/libsdl-org/SDL/blob/main/src/joystick/hidapi/SDL_hidapi_8bitdo.c) and [8bitdo-ultimate2-linux](https://github.com/MiguelSanzBr/8bitdo-ultimate2-linux): 8BitDo battery byte and vendor HID protocol
 - JBL QuantumENGINE (its HIDV3 device-info messages): JBL Quantum headsets
 - [HaloBattery](https://github.com/HeyOkay/HaloBattery/blob/main/docs/protocols.md): Corsair Sabre V2 Pro Ultralight, Compx protocol on `FF02:0002`
+- SCUF Nemesis Pro Companion App (its HID transport): SCUF Blitzwave framing, session and battery commands
 - [MouseDock](https://github.com/late-autumn-gif/mousedock) (MIT) and [BrimDeck](https://github.com/MoFeng2223/BrimDeck): Scyrox V12M profile read
 - JBL QuantumENGINE: HIDV1 connection and battery reports for the Quantum 350, and HIDV3 device-info messages for newer Quantum headsets
 - [jbl-quantum-linux](https://github.com/Tymon3310/jbl-quantum-linux/blob/main/docs/QUANTUM610_PACKETS.md): JBL Quantum 610 HIDV1 battery and link reports, and the Quantum lineup (360 as a HIDV1 dongle model)

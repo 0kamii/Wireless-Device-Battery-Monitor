@@ -159,6 +159,7 @@ std::vector<DeviceStatus> PollAllDevices() {
     PollAkg(ctx);
     PollNzxt(ctx);
     PollPlantronics(ctx);
+    PollScuf(ctx);
     PollCorsair(ctx);
     PollCoolerMaster(ctx);
     PollPlayStation(ctx);

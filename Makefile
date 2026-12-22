@@ -286,6 +286,8 @@ test: test-update-core test-update-win test-update-signature
 	./build/glorious_model_i2_test.exe
 	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/bloody_protocol_test.cpp -o build/bloody_protocol_test.exe
 	./build/bloody_protocol_test.exe
+	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/scuf_protocol_test.cpp -o build/scuf_protocol_test.exe
+	./build/scuf_protocol_test.exe
 	$(CXX) $(CXXFLAGS) tests/bloody_driver_test.cpp src/drivers/bloody.cpp -o build/bloody_driver_test.exe
 	./build/bloody_driver_test.exe
 	$(CXX) $(CXXFLAGS) tests/akko_keyboard_driver_test.cpp src/drivers/akko_keyboard.cpp -o build/akko_keyboard_driver_test.exe
