@@ -34,7 +34,7 @@ build/app_res.o: res/app.rc res/app.manifest res/app.ico res/app_light.ico res/f
 clean:
 	rm -rf build BatteryHub.exe
 
-test: test-update-core test-update-win test-update-signature
+test: test-registered test-update-core test-update-win test-update-signature
 	@mkdir -p build
 	$(CXX) -std=c++17 -O2 -Wall tests/device_aliases_test.cpp -o build/device_aliases_test.exe
 	./build/device_aliases_test.exe
@@ -66,10 +66,18 @@ test: test-update-core test-update-win test-update-signature
 	./build/cbmouse_reader_test.exe
 	$(CXX) $(CXXFLAGS) tests/holtek_reader_test.cpp src/drivers/atk_bitmouse.cpp -o build/holtek_reader_test.exe
 	./build/holtek_reader_test.exe
+	$(CXX) $(CXXFLAGS) tests/atk_zero_driver_test.cpp src/drivers/atk_bitmouse.cpp -o build/atk_zero_driver_test.exe
+	./build/atk_zero_driver_test.exe
+	$(CXX) $(CXXFLAGS) tests/atk_keyboard_driver_test.cpp src/drivers/atk_keyboard.cpp -o build/atk_keyboard_driver_test.exe
+	./build/atk_keyboard_driver_test.exe
 	$(CXX) $(CXXFLAGS) tests/autodetect_test.cpp src/drivers/autodetect.cpp -o build/autodetect_test.exe
 	./build/autodetect_test.exe
 	$(CXX) -std=c++17 -O2 -Wall tests/kysona_not_compx_test.cpp -o build/kysona_not_compx_test.exe
 	./build/kysona_not_compx_test.exe
+	$(CXX) $(CXXFLAGS) tests/kysona_fb40_test.cpp src/drivers/kysona.cpp -o build/kysona_fb40_test.exe
+	./build/kysona_fb40_test.exe
+	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/receiver_frames_test.cpp -o build/receiver_frames_test.exe
+	./build/receiver_frames_test.exe
 	$(CXX) -std=c++17 -O2 -Wall -Isrc tests/airpods_protocol_test.cpp -o build/airpods_protocol_test.exe
 	./build/airpods_protocol_test.exe
 	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/reading_freshness_test.cpp -o build/reading_freshness_test.exe
@@ -92,6 +100,8 @@ test: test-update-core test-update-win test-update-signature
 	./build/demo_history_test.exe
 	$(CXX) $(CXXFLAGS) tests/aula_mouse_driver_test.cpp src/drivers/aula_mouse.cpp -o build/aula_mouse_driver_test.exe
 	./build/aula_mouse_driver_test.exe
+	$(CXX) $(CXXFLAGS) tests/aula_headset_driver_test.cpp src/drivers/aula_headset.cpp -o build/aula_headset_driver_test.exe
+	./build/aula_headset_driver_test.exe
 	$(CXX) $(CXXFLAGS) tests/darkrim_driver_test.cpp src/drivers/darkrim.cpp -o build/darkrim_driver_test.exe
 	./build/darkrim_driver_test.exe
 	$(CXX) $(CXXFLAGS) tests/rog_omni_driver_test.cpp src/drivers/rog.cpp -o build/rog_omni_driver_test.exe
@@ -126,6 +136,8 @@ test: test-update-core test-update-win test-update-signature
 	./build/razer_barracuda_chroma_test.exe
 	$(CXX) $(CXXFLAGS) tests/razer_barracuda_x_test.cpp src/drivers/razer_headset.cpp -o build/razer_barracuda_x_test.exe
 	./build/razer_barracuda_x_test.exe
+	$(CXX) $(CXXFLAGS) tests/razer_connection_test.cpp src/drivers/razer.cpp -o build/razer_connection_test.exe
+	./build/razer_connection_test.exe
 	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/bt_session_gate_test.cpp -o build/bt_session_gate_test.exe
 	./build/bt_session_gate_test.exe
 	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/huawei_freebuds_protocol_test.cpp -o build/huawei_freebuds_protocol_test.exe
@@ -170,6 +182,8 @@ test: test-update-core test-update-win test-update-signature
 	./build/alienware_driver_test.exe
 	$(CXX) $(CXXFLAGS) tests/audeze_driver_test.cpp src/drivers/audeze.cpp -o build/audeze_driver_test.exe
 	./build/audeze_driver_test.exe
+	$(CXX) $(CXXFLAGS) tests/audeze_retry_test.cpp -o build/audeze_retry_test.exe
+	./build/audeze_retry_test.exe
 	$(CXX) $(CXXFLAGS) tests/roccat_driver_test.cpp src/drivers/roccat.cpp -o build/roccat_driver_test.exe
 	./build/roccat_driver_test.exe
 	$(CXX) $(CXXFLAGS) tests/mchose_modern_driver_test.cpp src/drivers/mchose_modern.cpp -o build/mchose_modern_driver_test.exe
@@ -188,12 +202,20 @@ test: test-update-core test-update-win test-update-signature
 	./build/mchose_driver_test.exe
 	$(CXX) $(CXXFLAGS) tests/wlmouse_driver_test.cpp src/drivers/wlmouse.cpp -o build/wlmouse_driver_test.exe
 	./build/wlmouse_driver_test.exe
+	$(CXX) $(CXXFLAGS) tests/arbiter_driver_test.cpp src/drivers/arbiter.cpp src/drivers/lamzu.cpp -o build/arbiter_driver_test.exe
+	./build/arbiter_driver_test.exe
 	$(CXX) $(CXXFLAGS) tests/mchose_keyboard_driver_test.cpp src/drivers/mchose_keyboard.cpp -o build/mchose_keyboard_driver_test.exe
 	./build/mchose_keyboard_driver_test.exe
 	$(CXX) $(CXXFLAGS) tests/ajazz_aj139_driver_test.cpp src/drivers/misc_mice.cpp src/drivers/xenta_protocol.cpp -o build/ajazz_aj139_driver_test.exe
 	./build/ajazz_aj139_driver_test.exe
+	$(CXX) $(CXXFLAGS) tests/pressplay_icarus_test.cpp src/drivers/pressplay_icarus.cpp -o build/pressplay_icarus_test.exe
+	./build/pressplay_icarus_test.exe
 	$(CXX) $(CXXFLAGS) tests/vgn_driver_test.cpp src/drivers/vgn.cpp -o build/vgn_driver_test.exe
 	./build/vgn_driver_test.exe
+	$(CXX) $(CXXFLAGS) tests/vgn_client_test.cpp src/drivers/vgn_client.cpp src/drivers/vgn_protocol.cpp -o build/vgn_client_test.exe
+	./build/vgn_client_test.exe
+	$(CXX) $(CXXFLAGS) tests/vgn_protocol_test.cpp src/drivers/vgn_protocol.cpp -o build/vgn_protocol_test.exe
+	./build/vgn_protocol_test.exe
 	$(CXX) $(CXXFLAGS) tests/beiying_driver_test.cpp src/drivers/eweadn.cpp -o build/beiying_driver_test.exe
 	./build/beiying_driver_test.exe
 	$(CXX) $(CXXFLAGS) tests/vaxee_driver_test.cpp src/drivers/vaxee.cpp -o build/vaxee_driver_test.exe
@@ -208,6 +230,8 @@ test: test-update-core test-update-win test-update-signature
 	./build/eightbitdo_driver_test.exe
 	$(CXX) $(CXXFLAGS) tests/finalmouse_driver_test.cpp src/drivers/finalmouse.cpp -o build/finalmouse_driver_test.exe
 	./build/finalmouse_driver_test.exe
+	$(CXX) $(CXXFLAGS) tests/endgame_driver_test.cpp src/drivers/endgame.cpp -o build/endgame_driver_test.exe
+	./build/endgame_driver_test.exe
 	$(CXX) $(CXXFLAGS) tests/keychron_driver_test.cpp src/drivers/keychron.cpp -o build/keychron_driver_test.exe
 	./build/keychron_driver_test.exe
 	$(CXX) $(CXXFLAGS) tests/hyperx_haste_driver_test.cpp src/drivers/hyperx.cpp -o build/hyperx_haste_driver_test.exe
@@ -234,8 +258,16 @@ test: test-update-core test-update-win test-update-signature
 	./build/hyperx_stinger2_driver_test.exe
 	$(CXX) $(CXXFLAGS) tests/rongyuan_driver_test.cpp src/drivers/rongyuan.cpp -o build/rongyuan_driver_test.exe
 	./build/rongyuan_driver_test.exe
+	$(CXX) $(CXXFLAGS) tests/semico_driver_test.cpp src/drivers/semico.cpp -o build/semico_driver_test.exe
+	./build/semico_driver_test.exe
+	$(CXX) $(CXXFLAGS) tests/sinowealth_receiver_test.cpp src/drivers/sinowealth_receiver.cpp -o build/sinowealth_receiver_test.exe
+	./build/sinowealth_receiver_test.exe
 	$(CXX) -std=c++17 -O2 -Wall tests/galaxy_buds_protocol_test.cpp -o build/galaxy_buds_protocol_test.exe
 	./build/galaxy_buds_protocol_test.exe
+	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/nothing_ear_protocol_test.cpp -o build/nothing_ear_protocol_test.exe
+	./build/nothing_ear_protocol_test.exe
+	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/phonelink_protocol_test.cpp -o build/phonelink_protocol_test.exe
+	./build/phonelink_protocol_test.exe
 	$(CXX) -std=c++17 -O2 -Wall tests/sony_headphones_protocol_test.cpp -o build/sony_headphones_protocol_test.exe
 	./build/sony_headphones_protocol_test.exe
 	$(CXX) -std=c++17 -O2 -Wall tests/soundcore_protocol_test.cpp -o build/soundcore_protocol_test.exe
@@ -286,6 +318,10 @@ test: test-update-core test-update-win test-update-signature
 	./build/gamesir_ble_protocol_test.exe
 	$(CXX) $(CXXFLAGS) tests/gamesir_driver_test.cpp src/drivers/gamesir.cpp -o build/gamesir_driver_test.exe
 	./build/gamesir_driver_test.exe
+	$(CXX) $(CXXFLAGS) tests/gamesir_sapjoy_driver_test.cpp src/drivers/gamesir_sapjoy.cpp src/drivers/gamesir_sapjoy_protocol.cpp -o build/gamesir_sapjoy_driver_test.exe
+	./build/gamesir_sapjoy_driver_test.exe
+	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/gamesir_sapjoy_protocol_test.cpp src/drivers/gamesir_sapjoy_protocol.cpp -o build/gamesir_sapjoy_protocol_test.exe
+	./build/gamesir_sapjoy_protocol_test.exe
 	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/fastpair_stream_test.cpp -o build/fastpair_stream_test.exe
 	./build/fastpair_stream_test.exe
 	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/hotkey_model_test.cpp -o build/hotkey_model_test.exe
@@ -307,6 +343,10 @@ test: test-update-core test-update-win test-update-signature
 	$(CXX) $(CXXFLAGS) tests/akko_keyboard_driver_test.cpp src/drivers/akko_keyboard.cpp -o build/akko_keyboard_driver_test.exe
 	./build/akko_keyboard_driver_test.exe
 
+# Every tests/*_test.cpp must be built here or in tests/CMakeLists.txt, otherwise CI never runs it.
+test-registered:
+	@list="$$(cat Makefile tests/CMakeLists.txt)"; bad=0; for f in tests/*_test.cpp; do case "$$list" in *[/\ ]"$${f##*/}"*) ;; *) echo "$$f is not registered in the Makefile"; bad=1;; esac; done; exit $$bad
+
 test-update-core:
 	@mkdir -p build
 	$(CXX) -std=c++17 -O2 -Wall tests/update_core_test.cpp src/update_core.cpp -o build/update_core_test.exe
@@ -325,4 +365,4 @@ test-update-win: build/version.h build/app_res.o
 
 FORCE:
 
-.PHONY: clean test test-update-core test-update-win test-update-signature FORCE
+.PHONY: clean test test-registered test-update-core test-update-win test-update-signature FORCE

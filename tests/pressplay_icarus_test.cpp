@@ -137,7 +137,7 @@ int main() {
         h.path = L"AJAZZ_WRONG_COLLECTION_" + std::to_wstring(fault);
         if (fault == 0) h.iface = 0;
         if (fault == 1) h.vid++;
-        if (fault == 2) h.pid++;
+        if (fault == 2) h.pid = 0x6427;  // no known product; 6426 is the AJ159
         if (fault == 3) h.caps.UsagePage++;
         if (fault == 4) h.caps.Usage++;
         PollContext c;

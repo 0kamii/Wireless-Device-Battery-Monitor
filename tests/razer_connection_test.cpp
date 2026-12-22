@@ -8,8 +8,12 @@ static std::map<USHORT,State> states;
 static std::vector<BYTE> request;
 bool HidDev::OpenFeatureOnly(const HidColl& c){c_=c;return true;}
 void HidDev::Close(){}
-bool HidDev::SetFeature(const std::vector<BYTE>& q){assert(q.size()==91&&q[7]==7&&(q[8]==0x80||q[8]==0x84));request=q;return true;}
-bool HidDev::GetFeature(BYTE,std::vector<BYTE>& r){r=request;auto s=states.at(c_.pid);r[1]=s.online?2:4;r[10]=request[8]==0x80?s.raw:s.charging;BYTE crc=0;for(int i=3;i<89;i++)crc^=r[i];r[89]=crc;return true;}
+// The driver also asks for the receiver's slot list (00/BF) and for a mouse paired to the keyboard receiver.
+static bool SlotQuery(const std::vector<BYTE>& q){return q[2]==0x1F&&q[6]==0x31&&q[7]==0&&q[8]==0xBF&&q[9]==0x10;}
+static bool BatteryQuery(const std::vector<BYTE>& q){return q[6]==2&&q[7]==7&&(q[8]==0x80||q[8]==0x84)&&q[9]==0;}
+static BYTE KeyboardTid(USHORT pid){return pid==0x02D5?0x9F:0x1F;}
+bool HidDev::SetFeature(const std::vector<BYTE>& q){assert(q.size()==91&&(SlotQuery(q)||BatteryQuery(q)));assert(SlotQuery(q)||q[2]==KeyboardTid(c_.pid)||(c_.pid==0x02D5&&q[2]==0x1F&&q[8]==0x80));request=q;return true;}
+bool HidDev::GetFeature(BYTE,std::vector<BYTE>& r){r=request;auto s=states.at(c_.pid);r[1]=SlotQuery(request)?5:s.online&&request[2]==KeyboardTid(c_.pid)?2:4;r[10]=request[8]==0x80?s.raw:s.charging;BYTE crc=0;for(int i=3;i<89;i++)crc^=r[i];r[89]=crc;return true;}
 std::wstring HidProduct(const HidColl&){return L"Razer Test Keyboard";}
 std::wstring Hex4(USHORT v){wchar_t b[8];swprintf(b,8,L"%04X",v);return b;}
 int Clamp100(int x){return x<0?0:x>100?100:x;}

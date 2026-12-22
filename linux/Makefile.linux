@@ -185,6 +185,18 @@ endif
 	$(CXX) $(CXXFLAGS) tests/update_core_test.cpp src/update_core.cpp -o build/linux/update_core_test && ./build/linux/update_core_test
 	$(CXX) $(CXXFLAGS) tests/alienware_driver_test.cpp src/drivers/alienware.cpp -o build/linux/alienware_driver_test && ./build/linux/alienware_driver_test
 	$(CXX) $(CXXFLAGS) tests/akko_keyboard_driver_test.cpp src/drivers/akko_keyboard.cpp -o build/linux/akko_keyboard_driver_test && ./build/linux/akko_keyboard_driver_test
+	$(CXX) $(CXXFLAGS) tests/atk_keyboard_driver_test.cpp src/drivers/atk_keyboard.cpp -o build/linux/atk_keyboard_driver_test && ./build/linux/atk_keyboard_driver_test
+	$(CXX) $(CXXFLAGS) tests/atk_zero_driver_test.cpp src/drivers/atk_bitmouse.cpp -o build/linux/atk_zero_driver_test && ./build/linux/atk_zero_driver_test
+	$(CXX) $(CXXFLAGS) tests/audeze_retry_test.cpp -o build/linux/audeze_retry_test && ./build/linux/audeze_retry_test
+	$(CXX) $(CXXFLAGS) tests/aula_headset_driver_test.cpp src/drivers/aula_headset.cpp -o build/linux/aula_headset_driver_test && ./build/linux/aula_headset_driver_test
+	$(CXX) $(CXXFLAGS) tests/endgame_driver_test.cpp src/drivers/endgame.cpp -o build/linux/endgame_driver_test && ./build/linux/endgame_driver_test
+	$(CXX) $(CXXFLAGS) tests/gamesir_sapjoy_driver_test.cpp src/drivers/gamesir_sapjoy.cpp src/drivers/gamesir_sapjoy_protocol.cpp -o build/linux/gamesir_sapjoy_driver_test && ./build/linux/gamesir_sapjoy_driver_test
+	$(CXX) $(CXXFLAGS) tests/gamesir_sapjoy_protocol_test.cpp src/drivers/gamesir_sapjoy_protocol.cpp -o build/linux/gamesir_sapjoy_protocol_test && ./build/linux/gamesir_sapjoy_protocol_test
+	$(CXX) $(CXXFLAGS) tests/kysona_fb40_test.cpp src/drivers/kysona.cpp -o build/linux/kysona_fb40_test && ./build/linux/kysona_fb40_test
+	$(CXX) $(CXXFLAGS) tests/pressplay_icarus_test.cpp src/drivers/pressplay_icarus.cpp -o build/linux/pressplay_icarus_test && ./build/linux/pressplay_icarus_test
+	$(CXX) $(CXXFLAGS) tests/razer_connection_test.cpp src/drivers/razer.cpp -o build/linux/razer_connection_test && ./build/linux/razer_connection_test
+	$(CXX) $(CXXFLAGS) tests/receiver_frames_test.cpp -o build/linux/receiver_frames_test && ./build/linux/receiver_frames_test
+	$(CXX) $(CXXFLAGS) tests/vgn_protocol_test.cpp src/drivers/vgn_protocol.cpp -o build/linux/vgn_protocol_test && ./build/linux/vgn_protocol_test
 
 clean:
 	rm -rf build/linux $(TARGET)
