@@ -55,6 +55,8 @@ void PollPlayStationLink(PollContext& ctx) {
         int right = NibbleToPercent(levels >> 4);
         s.percent = std::min(left, right);
         s.detail = L"L " + std::to_wstring(left) + L"%, R " + std::to_wstring(right) + L"%";
+        if (left >= 0) s.batteries.push_back({ L"Left", left, false, false });
+        if (right >= 0) s.batteries.push_back({ L"Right", right, false, false });
         ctx.Add(s, kVid, kPid);
         return;
     }

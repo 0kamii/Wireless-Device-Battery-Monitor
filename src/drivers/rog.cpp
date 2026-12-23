@@ -402,6 +402,9 @@ void PollCetraOpen(PollContext& ctx) {
             part(L"R ", right);
             part(L"case ", box);
             s.detail = detail;
+            if (left >= 0) s.batteries.push_back({ L"Left", left, false, false });
+            if (right >= 0) s.batteries.push_back({ L"Right", right, false, false });
+            if (box >= 0) s.batteries.push_back({ L"Case", box, false, false });
         }
         ctx.out.push_back(s);
         ctx.Claim(0x0B05, pid);

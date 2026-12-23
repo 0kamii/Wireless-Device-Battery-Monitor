@@ -10,6 +10,7 @@ void Initialize();
 void Tick(HWND owner);
 void Shutdown();
 std::wstring MenuLabel();
+bool Found();  // a newer version is known
 bool Busy();
 bool AutomaticEnabled();
 bool Supported();

@@ -133,6 +133,18 @@ void Forget(const std::wstring& key) {
 
 const std::map<std::wstring, Prefs>& All() { return g_prefs; }
 
+bool SeparateMismatched(const std::map<std::wstring, DeviceKind>& kinds) {
+    bool changed = false;
+    for (auto& [key, p] : g_prefs) {
+        if (p.joinTo.empty()) continue;
+        const auto own = kinds.find(key), target = kinds.find(p.joinTo);
+        if (own == kinds.end() || target == kinds.end() || CanJoin(own->second, target->second)) continue;
+        p.joinTo.clear();
+        changed = true;
+    }
+    return changed;
+}
+
 int WarnLevel(const std::wstring& key) {
     const Prefs* p = Find(key);
     return p && p->warn > 0 ? p->warn : 15;

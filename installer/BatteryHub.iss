@@ -79,6 +79,7 @@ Filename: "{app}\BatteryHub.exe"; Parameters: "--quit"; Flags: runhidden waitunt
 [Code]
 const
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
+  ApprovedKey = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run';
 
 var
   AppClosedForUpdate: Boolean;  { PrepareToInstall closed the running app for an in-app update }
@@ -234,7 +235,12 @@ begin
   begin
     { Same value the app's own "Start with Windows" menu item writes, so the two stay in sync. }
     if WizardIsTaskSelected('autostart') then
-      RegWriteStringValue(HKCU, RunKey, 'WirelessBattery', InstalledRunValue())
+    begin
+      RegWriteStringValue(HKCU, RunKey, 'WirelessBattery', InstalledRunValue());
+      { Ticked by hand: also undo a switch-off in Task Manager, or Windows would never start it. }
+      if not WizardSilent() then
+        RegDeleteValue(HKCU, ApprovedKey, 'WirelessBattery');
+    end
     else
       RemoveOwnAutostart();
   end;

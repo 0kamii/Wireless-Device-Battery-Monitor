@@ -23,6 +23,8 @@ void SetLightTheme(bool light);
 // The "Now Playing position" submenu, added to `parent` (after "Show what is playing on the taskbar"). Its
 // commands are firstId .. firstId + kMenuIds - 1; pass them to Command().
 constexpr UINT kMenuIds = 64;
+// What the ids stand for, from firstId on: where it goes, which taskbars, "Lock position", "Reset position".
+constexpr UINT kCmdMode = 0, kCmdBars = 8, kCmdLock = 60, kCmdReset = 61;
 void AddMenu(HMENU parent, UINT firstId);
 // Handles a command from that submenu (true), or returns false for any other command.
 bool Command(UINT cmd);

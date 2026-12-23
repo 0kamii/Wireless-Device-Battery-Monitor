@@ -198,6 +198,9 @@ void PollSonyInzone(PollContext& ctx) {
                 if (s.connected) {
                     s.detail = L"L " + Pct(left) + L", R " + Pct(right);
                     if (caseLevel >= 0) s.detail += L", case " + Pct(caseLevel);
+                    if (left >= 0) s.batteries.push_back({ L"Left", left, false, false });
+                    if (right >= 0) s.batteries.push_back({ L"Right", right, false, false });
+                    if (caseLevel >= 0) s.batteries.push_back({ L"Case", caseLevel, false, false });
                 }
             } else {
                 SetHeadsetBattery(s, p);

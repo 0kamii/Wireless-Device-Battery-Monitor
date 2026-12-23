@@ -1,7 +1,7 @@
 # Builds dist\BatteryHub-Setup-<version>.exe and dist\BatteryHub-<version>-portable.zip.
 # Needs: BatteryHub.exe already built (make / build.bat) and Inno Setup 6 or 7 installed.
 # Optional Authenticode signing: -SignCommand is a signing command line with $f where the file goes, e.g.
-#   -SignCommand 'signtool sign /fd sha256 /tr http://time.certum.pl /td sha256 /a $f'
+#   -SignCommand '"C:\...\signtool.exe" sign /sha1 <thumbprint> /fd sha256 /tr http://time.certum.pl /td sha256 $f'
 # It signs BatteryHub.exe, the setup and its uninstaller. Without it nothing is signed (as before).
 param([string]$Version = "1.0.0", [string]$SignCommand = "")
 $ErrorActionPreference = "Stop"
@@ -39,7 +39,8 @@ $iscc = $iscc | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source }
 if (-not $iscc) { throw "Inno Setup not found (https://jrsoftware.org/isdl.php)." }
 $isccArgs = @("/DAppVersion=$Version")
-if ($SignCommand) { $isccArgs += "/DSign", "/Ssign=$SignCommand" }
+# Quotes go to ISCC as $q: Windows PowerShell 5.1 breaks an argument that holds both spaces and quotes.
+if ($SignCommand) { $isccArgs += "/DSign", ("/Ssign=" + $SignCommand.Replace('"', '$q')) }
 & $iscc @isccArgs (Join-Path $PSScriptRoot "BatteryHub.iss")
 if ($LASTEXITCODE -ne 0) { throw "ISCC failed." }
 

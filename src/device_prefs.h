@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 
+#include "devices.h"
+
 namespace device_prefs {
 
 struct Prefs {
@@ -39,6 +41,16 @@ const std::map<std::wstring, Prefs>& All();
 
 // Red-warning level of a device (its own, else 15).
 int WarnLevel(const std::wstring& key);
+
+// Two connections can only be one device when they are the same kind of device: never a mouse and a headset. A kind
+// that is not known fits any, and Bluetooth lists some headsets as speakers.
+constexpr bool CanJoin(DeviceKind a, DeviceKind b) {
+    const auto audio = [](DeviceKind k) { return k == DeviceKind::Headset || k == DeviceKind::Speaker; };
+    return a == b || a == DeviceKind::Other || b == DeviceKind::Other || (audio(a) && audio(b));
+}
+// Undoes saved joins between different kinds of devices; true when there were any. `kinds`: the devices seen now.
+bool SeparateMismatched(const std::map<std::wstring, DeviceKind>& kinds);
+
 inline bool BatteryOnly(const std::wstring& key) {
     const Prefs* p = Find(key);
     return p && p->batteryOnly;

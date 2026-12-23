@@ -300,7 +300,11 @@ void PollSoundcore(PollContext& ctx) {
         s.kind = DeviceKind::Headset;
         s.percent = st.percent;
         s.charging = st.charging;
-        if (st.dual) s.detail = L"L " + Pct(st.left) + L", R " + Pct(st.right);
+        if (st.dual) {
+            s.detail = L"L " + Pct(st.left) + L", R " + Pct(st.right);
+            if (st.left >= 0) s.batteries.push_back({ L"Left", st.left, st.leftCharging, st.left >= 100 && st.leftCharging });
+            if (st.right >= 0) s.batteries.push_back({ L"Right", st.right, st.rightCharging, st.right >= 100 && st.rightCharging });
+        }
         s.graceSec = 1800;  // 30 minutes grace period, matching other Bluetooth headsets
         ctx.out.push_back(s);
     }

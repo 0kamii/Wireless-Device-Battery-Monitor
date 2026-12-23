@@ -49,6 +49,21 @@ int main() {
     st = {};
     assert(!NothingEar::FindStatus(bad.data(), bad.size(), st));
 
+    // Headphones / neckband: a single-body battery (id 0x06), 73% and charging
+    Bytes body = Frame(NothingEar::kCmdBattery, { 0x01, 0x06, (std::uint8_t)(0x80 | 73) });
+    st = {};
+    assert(NothingEar::FindStatus(body.data(), body.size(), st));
+    assert(st.body == 73 && st.bodyCharging && st.left == -1 && st.right == -1 && st.caseLevel == -1);
+
+    // Names from ear-web's model list, and generic names that must not match
+    for (const wchar_t* n : { L"Nothing ear (1)", L"Ear (2)", L"Nothing Ear (3a)", L"Nothing Ear (open)", L"Ear (Stick)",
+                              L"Nothing Headphone (1)", L"Nothing Headphone (1) Pro", L"Nothing Headphone (a)",
+                              L"CMF Buds 2 Plus", L"CMF Buds Pro 2", L"CMF Headphone Pro", L"CMF Neckband Pro",
+                              L"CMF Clip Pro" })
+        assert(NothingEar::LooksLikeNothingAudio(n));
+    for (const wchar_t* n : { L"WH-1000XM5", L"Headphone", L"Neckband Pro", L"JBL Clip 4", L"Galaxy Buds2 Pro" })
+        assert(!NothingEar::LooksLikeNothingAudio(n));
+
     std::printf("nothing_ear_protocol_test: all assertions passed\n");
     return 0;
 }

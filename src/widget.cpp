@@ -8,8 +8,9 @@
 #include "../native/finder_order_guard.h"
 
 #include "i18n.h"
-#include "icon_image.h"
+#include "strip_view.h"
 
+#include <shellapi.h>
 #include <uiautomation.h>
 #include <algorithm>
 #include <climits>
@@ -24,13 +25,18 @@ void ApplyLeftSpot();
 namespace {
 
 HWND g_wnd, g_taskbar, g_notify, g_rebar;
+constexpr wchar_t kXamlBridge[] = L"Windows.UI.Composition.DesktopWindowContentBridge";
+bool g_beforeXaml = false;  // the taskbar had no XAML content when the strip was made (Windows 10, or 11 still starting)
 bool g_chartOn = true;  // the hover card's 24-hour chart (menu option)
 UINT g_clickMsg, g_hoverMsg;
 bool g_light, g_hover;
+int g_look;          // kui::Style: Classic, Pixel or Christmas
+int g_hoverItem = -1;  // device under the mouse
 bool g_background;  // opaque rounded plate behind the text, for transparent / restyled taskbars
 bool g_showPercentSign = true;  // '%' after numeric levels (menu option, PR #1386)
-bool g_showLevelBar = true;     // thin level bar under numeric levels in Icon style (menu option)
 widget::Style g_style = widget::Style::Icon;  // icon + %, compact (icon above %, PR #525) or ring (PR #110)
+bool g_small = false;           // icons and numbers in the size of version 1.1.4 (option)
+bool g_showLevelBar = false;    // thin level bar under numeric levels in Icon style (menu option)
 bool g_animateCharging;  // charging icons fill green in a loop (menu option, PR #2463)
 bool g_connectionIcons;  // wireless mark after 2.4 GHz devices' levels (menu option, PR #2277)
 bool g_vertical;    // the primary taskbar is docked left or right: one block per device, stacked (PR #321)
@@ -58,6 +64,7 @@ POINT g_pressAt{};
 int g_grabDx = 0, g_grabDy = 0;
 HWND g_ghost;            // the copy that follows the mouse
 HWND g_dragBar;          // taskbar the dragged strip sits on
+HWND g_overBar;          // the taskbar the copy is held on (the last one the mouse was over)
 bool g_dragVertical;     // ... and whether that bar is vertical
 int g_dragLen;           // the strip's size along that bar
 double g_grabFrac;       // where along the strip it was grabbed (0..1)
@@ -103,6 +110,16 @@ struct Mirror {
     std::vector<RECT> itemRects;  // each device's area in this strip (for the hover card)
 };
 std::vector<Mirror> g_mirrors;
+// Floating on the desktop (WidgetFloat): Ctrl+drag a strip off the taskbar. One always-on-top popup on a plate
+// replaces the taskbar strips (they hide); dragging it onto a taskbar docks it again, as do the menu's placements.
+bool g_floatMode = false, g_floatLoaded = false;
+HWND g_float;
+SIZE g_floatSize{};
+std::vector<RECT> g_floatRects;
+bool g_floatHover = false;
+int g_floatFx = 10000, g_floatFy = 10000;  // where in its monitor's work area (strip_place::FloatRect); bottom right
+std::wstring g_floatMonitor;              // that monitor's id (MonitorIdOf); empty = the main one
+bool g_dragFloat = false;                 // the floating strip itself is being dragged
 // Which taskbars show the strip: "all", "main", or one monitor's id (MonitorId), e.g. only monitor 3.
 // With one monitor chosen, the primary strip is hidden; if that monitor is not connected, the primary
 // strip is shown instead so the levels never disappear.
@@ -365,12 +382,26 @@ IUIAutomationCondition* StringCondition(IUIAutomation* uia, PROPERTYID prop, con
     return c;
 }
 
+// The element to search a taskbar's XAML from. UI Automation leaves hidden child windows out of the taskbar's
+// own tree, and Windows 11 26H2 can keep the XAML bridge window without WS_VISIBLE while its content is on
+// screen: the clock then looked turned off and the strip was put on top of it. Asking the bridge itself works.
+IUIAutomationElement* TaskbarRoot(IUIAutomation* uia, HWND bar) {
+    IUIAutomationElement* root = nullptr;
+    HWND bridge = FindWindowExW(bar, nullptr, L"Windows.UI.Composition.DesktopWindowContentBridge", nullptr);
+    if (bridge && !(GetWindowLongW(bridge, GWL_STYLE) & WS_VISIBLE) &&
+        SUCCEEDED(uia->ElementFromHandle(bridge, &root)) && root)
+        return root;
+    root = nullptr;
+    return SUCCEEDED(uia->ElementFromHandle(bar, &root)) ? root : nullptr;
+}
+
 Span MeasureSpan(IUIAutomation* uia, HWND bar) {
     Span s;
     s.bar = bar;
     RECT br{};
-    IUIAutomationElement* root = nullptr;
-    if (!GetWindowRect(bar, &br) || FAILED(uia->ElementFromHandle(bar, &root)) || !root) return s;
+    if (!GetWindowRect(bar, &br)) return s;
+    IUIAutomationElement* root = TaskbarRoot(uia, bar);
+    if (!root) return s;
     s.measured = true;
     s.rtl = (GetWindowLongW(bar, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) != 0;
     bool v = IsVertical(br);
@@ -481,9 +512,9 @@ Column MeasureColumn(IUIAutomation* uia, HWND bar) {
     c.bar = bar;
     RECT br{}, tr{};
     HWND tray = FindWindowExW(bar, nullptr, L"TrayNotifyWnd", nullptr);
-    IUIAutomationElement* root = nullptr;
     if (!tray || !GetWindowRect(tray, &tr) || !GetWindowRect(bar, &br)) return c;
-    if (FAILED(uia->ElementFromHandle(bar, &root)) || !root) return c;
+    IUIAutomationElement* root = TaskbarRoot(uia, bar);
+    if (!root) return c;
     // XAML elements have no window of their own; this leaves out our strip and the taskbar's legacy
     // child windows (ReBarWindow32 and friends still exist on Windows 11, with stale rectangles).
     VARIANT none;
@@ -549,13 +580,13 @@ DWORD WINAPI WidgetsButtonThread(LPVOID) {
             if (!uia)
                 CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER, __uuidof(IUIAutomation), (void**)&uia);
             if (uia && !btn) {
-                IUIAutomationElement* root = nullptr;
+                IUIAutomationElement* root = TaskbarRoot(uia, bar);
                 IUIAutomationCondition* cond = nullptr;
                 VARIANT id;
                 VariantInit(&id);
                 id.vt = VT_BSTR;
                 id.bstrVal = SysAllocString(L"WidgetsButton");
-                if (SUCCEEDED(uia->ElementFromHandle(bar, &root)) && root &&
+                if (root &&
                     SUCCEEDED(uia->CreatePropertyCondition(UIA_AutomationIdPropertyId, id, &cond)) && cond)
                     root->FindFirst(TreeScope_Descendants, cond, &btn);
                 VariantClear(&id);
@@ -680,76 +711,7 @@ wchar_t Glyph(DeviceKind k, bool bluetooth) {
 constexpr int kLowBuds = 15;                 // an earbud at or below this is drawn red
 wchar_t ItemGlyph(const WidgetItem& it) { return it.glyph ? it.glyph : Glyph(it.kind, it.bluetooth); }
 
-constexpr wchar_t kBolt = 0xE945;            // LightningBolt
-constexpr wchar_t kCheck = 0xE73E;           // CheckMark, in place of the bolt once fully charged
-constexpr wchar_t kWifi = 0xE701;            // Wifi: device on a 2.4 GHz receiver (PR #2277)
-constexpr wchar_t kBluetoothMark = 0xE702;   // Bluetooth: connection mark of a Bluetooth device
-constexpr wchar_t kUsbMark = 0xE88E;         // USB: connection mark of a device on its cable
-constexpr wchar_t kBatteryUnknown = 0xE996;  // shown when there is nothing to display
-
-// Creates a font, falling back when the preferred face is not installed (GDI would silently substitute).
-HFONT MakeFont(int px, int weight, const wchar_t* face, const wchar_t* fallback, int fallbackPx = 0) {
-    for (const wchar_t* f : { face, fallback }) {
-        int h_px = (f == fallback && fallbackPx > 0) ? fallbackPx : px;
-        HFONT h = CreateFontW(-h_px, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                              CLEARTYPE_QUALITY, DEFAULT_PITCH, f);
-        HDC dc = CreateCompatibleDC(nullptr);
-        HGDIOBJ o = SelectObject(dc, h);
-        wchar_t got[LF_FACESIZE] = {};
-        GetTextFaceW(dc, LF_FACESIZE, got);
-        SelectObject(dc, o);
-        DeleteDC(dc);
-        if (!_wcsicmp(got, f) || f == fallback) return h;
-        DeleteObject(h);
-    }
-    return nullptr;
-}
-
-// Grayscale coverage mask of a string, cropped to its ink bounds.
-struct Mask {
-    int w = 0, h = 0;
-    std::vector<BYTE> a;
-};
-
-Mask RenderMask(const std::wstring& s, HFONT font, bool darkOnLight) {
-    Mask m;
-    HDC dc = CreateCompatibleDC(nullptr);
-    HGDIOBJ of = SelectObject(dc, font);
-    SIZE sz;
-    GetTextExtentPoint32W(dc, s.c_str(), (int)s.size(), &sz);
-    int W = sz.cx + 8, H = sz.cy + 8;
-    BITMAPINFO bi{};
-    bi.bmiHeader = { sizeof(BITMAPINFOHEADER), W, -H, 1, 32, BI_RGB };
-    void* bits = nullptr;
-    HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
-    HGDIOBJ ob = SelectObject(dc, bmp);
-    memset(bits, darkOnLight ? 0xFF : 0x00, (size_t)W * H * 4);
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, darkOnLight ? RGB(0, 0, 0) : RGB(255, 255, 255));
-    TextOutW(dc, 4, 4, s.c_str(), (int)s.size());
-    GdiFlush();
-    auto* p = static_cast<DWORD*>(bits);
-    auto cover = [&](DWORD v) -> BYTE {
-        int c = (int)((v & 0xFF) + ((v >> 8) & 0xFF) + ((v >> 16) & 0xFF)) / 3;
-        return (BYTE)(darkOnLight ? 255 - c : c);
-    };
-    int x0 = W, y0 = H, x1 = -1, y1 = -1;
-    for (int y = 0; y < H; y++)
-        for (int x = 0; x < W; x++)
-            if (cover(p[y * W + x])) { x0 = std::min(x0, x); x1 = std::max(x1, x); y0 = std::min(y0, y); y1 = std::max(y1, y); }
-    if (x1 >= 0) {
-        m.w = x1 - x0 + 1;
-        m.h = y1 - y0 + 1;
-        m.a.resize((size_t)m.w * m.h);
-        for (int y = 0; y < m.h; y++)
-            for (int x = 0; x < m.w; x++) m.a[y * m.w + x] = cover(p[(y0 + y) * W + x0 + x]);
-    }
-    SelectObject(dc, ob);
-    SelectObject(dc, of);
-    DeleteObject(bmp);
-    DeleteDC(dc);
-    return m;
-}
+constexpr wchar_t kBolt = 0xE945;  // LightningBolt, for the one-line text
 
 struct Rgb { int r, g, b; };
 
@@ -775,766 +737,71 @@ bool TaskbarAccent(Rgb& c) {
     }
     return false;
 }
-bool IsBright(Rgb c) { return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b > 150; }
-Rgb Mix(Rgb a, Rgb b, int pctB) {
-    return { a.r + (b.r - a.r) * pctB / 100, a.g + (b.g - a.g) * pctB / 100, a.b + (b.b - a.b) * pctB / 100 };
-}
-
-// On saturated taskbar accents the secondary text tint can disappear into the card.
-// Keep it for the large level and icons at 3:1 or better, otherwise use a readable gray.
-Rgb MutedLevelColor(Rgb bg, Rgb secondary) {
-    auto luminance = [](Rgb c) {
-        auto linear = [](int channel) {
-            double v = channel / 255.0;
-            return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
-        };
-        return 0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b);
-    };
-    const double background = luminance(bg) + 0.05;
-    auto contrast = [&](Rgb c) {
-        double ink = luminance(c) + 0.05;
-        return std::max(ink, background) / std::min(ink, background);
-    };
-    if (contrast(secondary) >= 3.0) return secondary;
-    const Rgb dark{ 44, 44, 44 }, light{ 216, 216, 216 };
-    return contrast(dark) > contrast(light) ? dark : light;
-}
-
-struct Canvas {
-    int w, h;
-    std::vector<DWORD> px;  // premultiplied BGRA
-    Canvas(int w_, int h_) : w(w_), h(h_), px((size_t)w_ * h_, 0) {}
-    void Blend(int x, int y, Rgb c, int a) {  // source-over, a = 0..255
-        if (x < 0 || y < 0 || x >= w || y >= h || a <= 0) return;
-        DWORD d = px[y * w + x];
-        int inv = 255 - a;
-        int da = d >> 24, dr = (d >> 16) & 255, dg = (d >> 8) & 255, db = d & 255;
-        int oa = a + da * inv / 255;
-        int orr = c.r * a / 255 + dr * inv / 255;
-        int og = c.g * a / 255 + dg * inv / 255;
-        int ob = c.b * a / 255 + db * inv / 255;
-        px[y * w + x] = ((DWORD)oa << 24) | ((DWORD)orr << 16) | ((DWORD)og << 8) | (DWORD)ob;
-    }
-    // rowsFrom / rowsTo: only those rows of the mask (the charging fill animation draws part of an icon).
-    void Draw(const Mask& m, int x, int y, Rgb c, int alpha, int rowsTo = -1, int rowsFrom = 0) {
-        if (rowsTo < 0 || rowsTo > m.h) rowsTo = m.h;
-        for (int j = std::max(0, rowsFrom); j < rowsTo; j++)
-            for (int i = 0; i < m.w; i++) Blend(x + i, y + j, c, m.a[j * m.w + i] * alpha / 255);
-    }
-};
-
-// Soft glow around a glyph, like a lit RGB device: the coverage mask padded by r pixels, box-blurred
-// twice and brightened so a thin icon outline still gives a visible glow.
-Mask Halo(const Mask& m, int r) {
-    Mask g;
-    g.w = m.w + 2 * r;
-    g.h = m.h + 2 * r;
-    std::vector<int> a((size_t)g.w * g.h, 0), tmp(a.size(), 0);
-    for (int y = 0; y < m.h; y++)
-        for (int x = 0; x < m.w; x++) a[(y + r) * g.w + x + r] = m.a[y * m.w + x];
-    int n = 2 * r + 1;
-    for (int pass = 0; pass < 2; pass++) {
-        for (int y = 0; y < g.h; y++)
-            for (int x = 0; x < g.w; x++) {
-                int s = 0;
-                for (int k = -r; k <= r; k++) if (x + k >= 0 && x + k < g.w) s += a[y * g.w + x + k];
-                tmp[y * g.w + x] = s / n;
-            }
-        for (int y = 0; y < g.h; y++)
-            for (int x = 0; x < g.w; x++) {
-                int s = 0;
-                for (int k = -r; k <= r; k++) if (y + k >= 0 && y + k < g.h) s += tmp[(y + k) * g.w + x];
-                a[y * g.w + x] = s / n;
-            }
-    }
-    g.a.resize(a.size());
-    for (size_t i = 0; i < a.size(); i++) g.a[i] = (BYTE)std::min(255, a[i] * 3);
-    return g;
-}
-
-// A device's own icon as a mask (its alpha) plus its colours; false when it has none or the file cannot be read.
-bool ImagePiece(const WidgetItem& it, int size, Mask& m, std::vector<DWORD>& rgba) {
-    if (it.iconFile.empty() || !icon_image::Load(it.iconFile, size, rgba)) return false;
-    m.w = m.h = size;
-    m.a.resize(rgba.size());
-    for (size_t i = 0; i < rgba.size(); i++) m.a[i] = (BYTE)(rgba[i] >> 24);
-    return true;
-}
-
-// One drawn piece of the strip. Normal pieces follow each other from left to right. A piece with an
-// `anchor` (index of an earlier piece) is a caption: drawn over that piece, `bx`/`by` from its top-left
-// corner, and taking no room of its own. Every level gets a thin bar under it; branded devices add a glow
-// behind the glyph.
-struct Piece {
-    Mask m;
-    Rgb color;
-    int alpha;
-    int gapAfter;
-    int anchor = -1;
-    int bx = 0, by = 0;
-    int barPct = -1;  // >= 0: thin level bar under the text
-    Rgb barColor{};
-    Mask halo;        // glow drawn behind the glyph (branded devices)
-    int haloR = 0, haloAlpha = 0;
-    int px = INT_MIN, py = 0;  // fixed top-left position (stacked and vertical layouts); INT_MIN = flow left to right
-    bool charging = false;  // animated fill (PR #2463)
-    std::vector<DWORD> rgba;  // a device's own icon: its pixels (0xAARRGGBB, straight alpha); `m` holds their alpha
-    int item = -1;    // index in g_items of the device this piece belongs to (finds the device under the mouse)
-};
-
-// Coverage masks for a ring of diameter d (PR #110) in a w x h mask, centred in it: the full circle (track)
-// and the arc that starts at 12 o'clock and runs clockwise over `fraction` of it. 3x3 supersampled for smooth
-// edges. A mask one pixel larger than d puts the centre on a half pixel, to match an icon of odd size.
-void RingMasks(int w, int h, int d, double stroke, double fraction, Mask& track, Mask& arc) {
-    const double kTwoPi = 6.283185307179586;
-    track.w = arc.w = w;
-    track.h = arc.h = h;
-    track.a.assign((size_t)w * h, 0);
-    arc.a.assign((size_t)w * h, 0);
-    double R = d / 2.0, inner = R - stroke, cx = w / 2.0, cy = h / 2.0;
-    for (int y = 0; y < h; y++)
-        for (int x = 0; x < w; x++) {
-            int t = 0, a = 0;
-            for (int sy = 0; sy < 3; sy++)
-                for (int sx = 0; sx < 3; sx++) {
-                    double px = x + (sx + 0.5) / 3 - cx, py = y + (sy + 0.5) / 3 - cy;
-                    double r = std::sqrt(px * px + py * py);
-                    if (r > R || r < inner) continue;
-                    t++;
-                    double ang = std::atan2(px, -py);
-                    if (ang < 0) ang += kTwoPi;
-                    if (ang <= fraction * kTwoPi) a++;
-                }
-            track.a[(size_t)y * w + x] = (BYTE)(t * 255 / 9);
-            arc.a[(size_t)y * w + x] = (BYTE)(a * 255 / 9);
-        }
-}
-
-// Earbud and charging case icons for the strip, drawn from SVG path data (24 x 24 view box) taken from
-// SVG Repo (svgrepo.com, "airpod" icons). Only absolute / relative M L H V C Z are needed.
-struct SvgPath { const char* d; bool evenOdd; };
-const SvgPath kBudIcon[] = {
-    { "M8.44868 7.31623C8.62333 6.79228 8.34017 6.22596 7.81623 6.05132C7.29228 5.87667 6.72596 6.15983 6.55132 6.68377"
-      "C6.15834 7.86271 6.15834 9.13729 6.55132 10.3162C6.72596 10.8402 7.29228 11.1233 7.81623 10.9487"
-      "C8.34017 10.774 8.62333 10.2077 8.44868 9.68377C8.19255 8.91537 8.19255 8.08463 8.44868 7.31623Z", false },
-    { "M10 1.41364C5.60944 1.41364 3.00002 4.67876 3 8.12657L3 8.81363C3 9.63731 3.22822 10.7535 3.47829 11.7668"
-      "C3.71454 12.7241 3.99547 13.6851 4.20017 14.3853L4.25179 14.562C4.68481 16.0458 6.04757 19.6526 6.57233 20.9428"
-      "C7.13504 22.3264 8.68364 22.974 10.0764 22.6314C11.751 22.2194 12.7892 20.4893 12.1281 18.8413"
-      "C11.763 17.9311 11.0079 15.923 10.4863 14.4234C10.6197 14.4288 10.7539 14.4315 10.8889 14.4315"
-      "C12.8588 14.4315 14.6852 13.8569 16.0882 12.8768C16.9121 13.4987 18.0733 13.6591 19.0991 13.0816L20.3443 12.3806"
-      "C21.3671 11.8048 22 10.7223 22 9.54854V6.38784C22 5.21412 21.3671 4.13158 20.3443 3.55578L19.0991 2.85473"
-      "C17.9528 2.20942 16.6373 2.48556 15.8124 3.29744C14.1944 2.15558 12.087 1.41364 10 1.41364Z"
-      "M17 8.95455C17 8.95305 17 8.95159 17 8.95017L17 5.24832C17.002 4.67619 17.6188 4.31654 18.1179 4.59754"
-      "L19.3632 5.29859C19.7566 5.52005 20 5.93641 20 6.38784V9.54854C20 9.99997 19.7566 10.4163 19.3632 10.6378"
-      "L18.1179 11.3388C17.618 11.6203 17 11.259 17 10.6853V8.95455Z"
-      "M15 5.2458V5.18677C13.6675 4.12647 11.7976 3.41364 10 3.41364C6.78133 3.41364 5.00001 5.71479 5 8.12657"
-      "L5 8.81364C5 9.36719 5.16871 10.2692 5.42004 11.2876C5.64555 12.2015 5.91498 13.1233 6.12083 13.8275"
-      "L6.1717 14.0016C6.57441 15.3816 7.90433 18.9092 8.42496 20.1894C8.56712 20.5389 9.04512 20.8255 9.59859 20.6893"
-      "C10.2206 20.5363 10.4326 19.9865 10.2719 19.5859C9.76838 18.3308 8.50607 14.9498 8.11549 13.6114"
-      "C7.88932 12.8363 8.57289 12.1248 9.33928 12.2791C9.83188 12.3782 10.3512 12.4315 10.8889 12.4315"
-      "C12.4237 12.4315 13.7983 11.9982 14.8293 11.3145L14.8341 11.2846C14.87 11.0547 14.9015 10.7407 14.9272 10.4018"
-      "C14.9782 9.72944 14.9996 9.05775 15 8.95302V5.25109C15 5.24933 15 5.24756 15 5.2458Z", true },
-};
-const SvgPath kCaseIcon[] = {
-    { "M15.1199 22.75H8.87988C4.84988 22.75 2.43988 21.96 1.99988 17.91C1.91988 17.33 1.87988 16.64 1.87988 15.75V8.25"
-      "C1.87988 7.39 1.91988 6.68 1.99988 6.08C2.45988 2.02 4.76988 1.25 8.88988 1.25H15.1399"
-      "C19.2599 1.25 21.5799 2.02 22.0199 6.1C22.1199 6.77 22.1399 7.53 22.1399 8.25V15.75"
-      "C22.1399 16.62 22.0999 17.31 22.0199 17.93C21.5599 21.98 19.2399 22.75 15.1199 22.75Z"
-      "M8.87988 2.75C4.62988 2.75 3.76988 3.67 3.47988 6.26C3.39988 6.81 3.36988 7.46 3.36988 8.25V15.75"
-      "C3.36988 16.57 3.40988 17.19 3.47988 17.72C3.76988 20.33 4.61988 21.25 8.87988 21.25H15.1199"
-      "C19.3699 21.25 20.2299 20.33 20.5199 17.75C20.5899 17.2 20.6299 16.55 20.6299 15.75V8.25"
-      "C20.6299 7.59 20.6199 6.89 20.5299 6.29C20.2399 3.67 19.3899 2.75 15.1299 2.75H8.87988Z", false },
-    { "M21.2299 9.67001H17.1299C16.7199 9.67001 16.3799 9.33001 16.3799 8.92001C16.3799 8.51001 16.7199 8.17001 17.1299 8.17001"
-      "H21.2299C21.6399 8.17001 21.9799 8.51001 21.9799 8.92001C21.9799 9.33001 21.6399 9.67001 21.2299 9.67001Z", false },
-    { "M6.87002 9.67001H2.77002C2.36002 9.67001 2.02002 9.33001 2.02002 8.92001C2.02002 8.51001 2.36002 8.17001 2.77002 8.17001"
-      "H6.87002C7.28002 8.17001 7.62002 8.51001 7.62002 8.92001C7.62002 9.33001 7.28002 9.67001 6.87002 9.67001Z", false },
-    { "M15.0801 11.72H8.92012C8.17012 11.72 7.45012 11.42 6.93012 10.88C6.41012 10.38 6.12012 9.67 6.12012 8.92"
-      "C6.12012 7.38 7.38012 6.12 8.92012 6.12H15.0701C15.8201 6.12 16.5401 6.43 17.0601 6.96"
-      "C17.5801 7.47 17.8801 8.17 17.8801 8.92C17.8801 10.46 16.6201 11.72 15.0801 11.72Z"
-      "M8.92012 7.62C8.20012 7.62 7.62012 8.2 7.62012 8.92C7.62012 9.27 7.75012 9.58999 7.99012 9.81999"
-      "C8.24012 10.08 8.57012 10.22 8.92012 10.22H15.0801C15.8001 10.22 16.3801 9.64 16.3801 8.92"
-      "C16.3801 8.58 16.2401 8.26 16.0001 8.02C15.7501 7.76 15.4201 7.62 15.0701 7.62H8.92012Z", false },
-};
-
-// SCUF Nemesis Pro outline (front view): body, the two thumbstick rings, d-pad and face buttons. Drawn for
-// BatteryHub from the controller's proportions; the shapes are stroked outlines flattened to polygons.
-const SvgPath kScufIcon[] = {
-    {
-      "M4.43 3.4L19.2 3.4L19.49 3.42L19.82 3.48L20.14 3.58L20.43 3.72L20.7 3.89L20.95 4.09L21.17 4.33L21.37 4.57"
-      "L21.55 4.83L21.71 5.1L21.86 5.38L21.99 5.68L22.11 5.98L22.23 6.29L22.33 6.61L22.44 6.93L22.57 7.45L22.7 7.99"
-      "L22.82 8.55L22.94 9.14L23.06 9.75L23.18 10.38L23.29 11.04L23.39 11.7L23.58 13.04L23.75 14.4L23.82 15.08"
-      "L23.87 15.75L23.92 16.4L23.96 17.05L23.98 17.44L23.97 17.85L23.94 18.23L23.87 18.59L23.78 18.93L23.66 19.24"
-      "L23.52 19.52L23.34 19.78L23.14 20.01L22.91 20.21L22.81 20.27L22.65 20.37L22.4 20.49L22.12 20.58L22.01 20.6"
-      "L21.82 20.62L21.55 20.63L21.27 20.6L20.92 20.52L20.58 20.4L20.28 20.24L19.98 20.05L19.72 19.85L19.46 19.62"
-      "L19.21 19.38L18.98 19.13L18.75 18.86L18.53 18.59L18.1 18.03L17.68 17.46L17.25 16.91L17.13 16.77L16.99 16.63"
-      "L16.84 16.51L16.67 16.39L16.48 16.28L16.27 16.17L16.03 16.07L15.75 15.97L15.43 15.89L15.27 15.85L15.07 15.81"
-      "L14.88 15.77L14.67 15.73L14.45 15.7L14.21 15.67L13.97 15.65L13.7 15.63L13.42 15.61L13.14 15.59L12.83 15.58"
-      "L12.52 15.57L12.18 15.56L11.84 15.56L11.49 15.56L11.16 15.57L10.83 15.58L10.53 15.59L10.24 15.61L9.97 15.63"
-      "L9.7 15.65L9.45 15.68L9.22 15.71L8.99 15.74L8.78 15.77L8.58 15.81L8.4 15.85L8.22 15.89L7.88 15.99L7.61 16.09"
-      "L7.36 16.2L7.15 16.31L6.96 16.42L6.79 16.55L6.65 16.67L6.51 16.81L6.39 16.95L6 17.47L5.59 18.02L5.17 18.57"
-      "L4.94 18.85L4.72 19.1L4.5 19.35L4.26 19.59L4.01 19.81L3.75 20.02L3.47 20.2L3.17 20.36L2.86 20.49L2.52 20.59"
-      "L2.22 20.62L1.95 20.63L1.67 20.6L1.57 20.58L1.39 20.53L1.12 20.42L0.86 20.27L0.77 20.21L0.62 20.08L0.41 19.86"
-      "L0.21 19.61L0.05 19.32L-0.08 19L-0.18 18.67L-0.25 18.3L-0.29 17.91L-0.3 17.5L-0.29 17.06L-0.25 16.42"
-      "L-0.2 15.76L-0.14 15.09L-0.07 14.42L0.09 13.06L0.29 11.71L0.39 11.04L0.5 10.39L0.62 9.76L0.73 9.15L0.86 8.56"
-      "L0.98 8L1.11 7.47L1.23 6.97L1.34 6.63L1.45 6.31L1.56 6.01L1.68 5.71L1.81 5.42L1.95 5.14L2.1 4.87L2.27 4.62"
-      "L2.46 4.37L2.67 4.15L2.9 3.95L3.16 3.77L3.44 3.62L3.75 3.5L4.08 3.43ZM4.39 4.97L4.27 4.99L4.15 5.02L4.04 5.07"
-      "L3.93 5.14L3.81 5.23L3.69 5.36L3.58 5.5L3.46 5.66L3.35 5.86L3.24 6.06L3.13 6.3L3.03 6.55L2.93 6.81L2.84 7.09"
-      "L2.76 7.36L2.64 7.83L2.52 8.34L2.4 8.88L2.28 9.45L2.16 10.04L2.05 10.66L1.94 11.29L1.84 11.93L1.66 13.25"
-      "L1.5 14.57L1.43 15.23L1.37 15.88L1.33 16.51L1.29 17.13L1.27 17.46L1.28 17.76L1.3 18.02L1.34 18.23L1.39 18.43"
-      "L1.44 18.57L1.5 18.7L1.56 18.79L1.62 18.87L1.77 18.99L1.68 18.93L1.74 18.97L1.81 19.01L1.98 19.06L1.87 19.04"
-      "L1.96 19.06L2.06 19.06L2.13 19.06L2.28 19.03L2.44 18.97L2.61 18.89L2.78 18.78L2.96 18.64L3.15 18.48L3.33 18.29"
-      "L3.53 18.08L3.72 17.85L3.92 17.62L4.32 17.09L4.75 16.52L5.21 15.91L5.41 15.69L5.63 15.48L5.87 15.27L6.13 15.09"
-      "L6.42 14.91L6.74 14.75L7.08 14.61L7.46 14.47L7.85 14.37L8.06 14.32L8.3 14.27L8.52 14.22L8.77 14.18L9.02 14.15"
-      "L9.29 14.11L9.57 14.09L9.85 14.06L10.15 14.04L10.46 14.02L10.79 14.01L11.12 14L11.48 13.99L11.84 13.99"
-      "L12.21 13.99L12.56 14L12.9 14.01L13.22 14.02L13.54 14.04L13.84 14.06L14.12 14.09L14.41 14.12L14.67 14.15"
-      "L14.93 14.18L15.17 14.23L15.41 14.27L15.63 14.32L15.86 14.37L16.27 14.49L16.64 14.62L16.99 14.77L17.31 14.94"
-      "L17.6 15.12L17.86 15.31L18.1 15.52L18.31 15.73L18.51 15.96L18.94 16.53L19.35 17.08L19.75 17.6L19.94 17.84"
-      "L20.13 18.06L20.32 18.27L20.5 18.45L20.68 18.61L20.85 18.74L21.01 18.85L21.16 18.94L21.3 19L21.44 19.04"
-      "L21.53 19.06L21.62 19.06L21.81 19.04L21.7 19.06L21.77 19.05L21.85 19.02L22.01 18.93L21.91 18.99L21.99 18.94"
-      "L22.06 18.88L22.13 18.78L22.2 18.65L22.27 18.5L22.33 18.31L22.37 18.08L22.4 17.82L22.41 17.52L22.39 17.14"
-      "L22.35 16.52L22.31 15.89L22.25 15.24L22.19 14.59L22.03 13.26L21.84 11.94L21.74 11.3L21.63 10.67L21.52 10.05"
-      "L21.41 9.46L21.29 8.89L21.17 8.35L21.05 7.85L20.93 7.4L20.85 7.11L20.75 6.83L20.66 6.57L20.56 6.33L20.46 6.1"
-      "L20.35 5.89L20.24 5.71L20.14 5.55L20.03 5.4L19.93 5.29L19.82 5.2L19.73 5.12L19.62 5.06L19.52 5.02L19.39 4.99"
-      "L19.2 4.97L4.53 4.97Z", false },
-    {
-      "M8.28 7.74L8.27 7.96L8.24 8.17L8.18 8.38L8.11 8.58L8.02 8.77L7.91 8.94L7.79 9.11L7.65 9.26L7.49 9.4L7.33 9.52"
-      "L7.15 9.63L6.96 9.72L6.77 9.8L6.56 9.85L6.34 9.88L6.13 9.89L5.91 9.88L5.7 9.85L5.49 9.8L5.29 9.72L5.1 9.63"
-      "L4.92 9.52L4.76 9.4L4.61 9.26L4.47 9.11L4.34 8.94L4.24 8.77L4.14 8.58L4.07 8.38L4.02 8.17L3.99 7.96L3.98 7.74"
-      "L3.99 7.52L4.02 7.31L4.07 7.1L4.14 6.9L4.24 6.71L4.34 6.54L4.47 6.37L4.61 6.22L4.76 6.08L4.92 5.96L5.1 5.85"
-      "L5.29 5.76L5.49 5.68L5.7 5.63L5.91 5.6L6.13 5.59L6.34 5.6L6.56 5.63L6.77 5.68L6.96 5.76L7.15 5.85L7.33 5.96"
-      "L7.49 6.08L7.65 6.22L7.79 6.37L7.91 6.54L8.02 6.71L8.11 6.9L8.18 7.1L8.24 7.31L8.27 7.52ZM7.11 7.61L7.12 7.67"
-      "L7.09 7.51L7.11 7.57L7.07 7.42L7.08 7.47L7.03 7.33L7.05 7.38L6.99 7.24L7.01 7.29L6.94 7.16L6.96 7.21L6.87 7.08"
-      "L6.91 7.13L6.81 7.02L6.85 7.06L6.74 6.95L6.78 6.99L6.66 6.9L6.7 6.93L6.57 6.85L6.63 6.88L6.49 6.81L6.54 6.84"
-      "L6.39 6.78L6.45 6.8L6.3 6.76L6.36 6.77L6.2 6.75L6.26 6.76L6.1 6.75L6.16 6.75L6 6.76L6.05 6.75L5.9 6.77"
-      "L5.95 6.76L5.8 6.8L5.86 6.78L5.71 6.84L5.77 6.81L5.63 6.88L5.68 6.85L5.55 6.93L5.59 6.9L5.47 6.99L5.52 6.95"
-      "L5.4 7.06L5.44 7.02L5.34 7.13L5.38 7.08L5.29 7.21L5.32 7.16L5.24 7.29L5.27 7.24L5.2 7.38L5.22 7.33L5.17 7.47"
-      "L5.19 7.42L5.15 7.57L5.16 7.51L5.14 7.67L5.14 7.61L5.13 7.77L5.13 7.71L5.14 7.87L5.14 7.81L5.16 7.97L5.15 7.91"
-      "L5.19 8.06L5.17 8.01L5.22 8.15L5.2 8.1L5.27 8.24L5.24 8.19L5.32 8.32L5.29 8.27L5.38 8.4L5.34 8.35L5.44 8.46"
-      "L5.4 8.42L5.52 8.53L5.47 8.49L5.59 8.58L5.55 8.55L5.68 8.63L5.63 8.6L5.77 8.67L5.71 8.64L5.86 8.7L5.8 8.68"
-      "L5.95 8.72L5.9 8.71L6.05 8.73L6 8.72L6.16 8.73L6.1 8.73L6.26 8.72L6.2 8.73L6.36 8.71L6.3 8.72L6.45 8.68"
-      "L6.39 8.7L6.54 8.64L6.49 8.67L6.63 8.6L6.57 8.63L6.7 8.55L6.66 8.58L6.78 8.49L6.74 8.53L6.85 8.42L6.81 8.46"
-      "L6.91 8.35L6.87 8.4L6.96 8.27L6.94 8.32L7.01 8.19L6.99 8.24L7.05 8.1L7.03 8.15L7.08 8.01L7.07 8.06L7.11 7.91"
-      "L7.09 7.97L7.12 7.81L7.11 7.87L7.12 7.71L7.12 7.77ZM16.96 10.72L16.95 10.94L16.92 11.15L16.87 11.36L16.8 11.56"
-      "L16.7 11.75L16.6 11.92L16.47 12.09L16.33 12.24L16.18 12.38L16.02 12.5L15.84 12.61L15.65 12.7L15.45 12.77"
-      "L15.24 12.83L15.03 12.86L14.81 12.87L14.6 12.86L14.38 12.83L14.17 12.77L13.98 12.7L13.79 12.61L13.61 12.5"
-      "L13.45 12.38L13.29 12.24L13.15 12.09L13.03 11.92L12.92 11.75L12.83 11.56L12.76 11.36L12.7 11.15L12.67 10.94"
-      "L12.66 10.72L12.67 10.5L12.7 10.29L12.76 10.08L12.83 9.88L12.92 9.69L13.03 9.52L13.15 9.35L13.29 9.2"
-      "L13.45 9.06L13.61 8.93L13.79 8.83L13.98 8.74L14.17 8.66L14.38 8.61L14.6 8.58L14.81 8.57L15.03 8.58L15.24 8.61"
-      "L15.45 8.66L15.65 8.74L15.84 8.83L16.02 8.93L16.18 9.06L16.33 9.2L16.47 9.35L16.6 9.52L16.7 9.69L16.8 9.88"
-      "L16.87 10.08L16.92 10.29L16.95 10.5ZM15.8 10.59L15.8 10.64L15.78 10.49L15.79 10.55L15.75 10.4L15.77 10.45"
-      "L15.72 10.31L15.74 10.36L15.67 10.22L15.7 10.27L15.62 10.14L15.65 10.18L15.56 10.06L15.6 10.11L15.5 10"
-      "L15.54 10.03L15.42 9.93L15.47 9.97L15.35 9.88L15.39 9.91L15.26 9.83L15.31 9.86L15.17 9.79L15.23 9.81"
-      "L15.08 9.76L15.14 9.78L14.99 9.74L15.04 9.75L14.89 9.73L14.94 9.73L14.78 9.73L14.84 9.73L14.68 9.73L14.74 9.73"
-      "L14.58 9.75L14.64 9.74L14.49 9.78L14.55 9.76L14.4 9.81L14.45 9.79L14.31 9.86L14.37 9.83L14.24 9.91L14.28 9.88"
-      "L14.16 9.97L14.2 9.93L14.09 10.03L14.13 10L14.03 10.11L14.07 10.06L13.98 10.18L14 10.14L13.93 10.27"
-      "L13.95 10.22L13.89 10.36L13.91 10.31L13.86 10.45L13.87 10.4L13.83 10.55L13.85 10.49L13.82 10.64L13.83 10.59"
-      "L13.82 10.75L13.82 10.69L13.83 10.85L13.82 10.79L13.85 10.95L13.83 10.89L13.87 11.04L13.86 10.99L13.91 11.13"
-      "L13.89 11.08L13.95 11.22L13.93 11.17L14 11.29L13.98 11.25L14.07 11.37L14.03 11.33L14.13 11.44L14.09 11.4"
-      "L14.2 11.5L14.16 11.47L14.28 11.56L14.24 11.53L14.37 11.61L14.31 11.58L14.45 11.64L14.4 11.62L14.55 11.68"
-      "L14.49 11.66L14.64 11.7L14.58 11.69L14.74 11.71L14.68 11.7L14.84 11.71L14.78 11.71L14.94 11.7L14.89 11.71"
-      "L15.04 11.69L14.99 11.7L15.14 11.66L15.08 11.68L15.23 11.62L15.17 11.64L15.31 11.58L15.26 11.61L15.39 11.53"
-      "L15.35 11.56L15.47 11.47L15.42 11.5L15.54 11.4L15.5 11.44L15.6 11.33L15.56 11.37L15.65 11.25L15.62 11.29"
-      "L15.7 11.17L15.67 11.22L15.74 11.08L15.72 11.13L15.77 10.99L15.75 11.04L15.79 10.89L15.78 10.95L15.8 10.79"
-      "L15.8 10.85L15.81 10.69L15.81 10.75Z", false },
-    {
-      "M7.54 10.31L10.18 10.31L10.18 11.63L7.54 11.63ZM8.2 9.65L9.52 9.65L9.52 12.29L8.2 12.29ZM18.18 6.42L18.13 6.67"
-      "L17.99 6.86L17.79 7L17.55 7.05L17.3 7L17.1 6.86L16.97 6.67L16.92 6.42L16.97 6.18L17.1 5.98L17.3 5.84"
-      "L17.55 5.79L17.79 5.84L17.99 5.98L18.13 6.18L18.18 6.42ZM16.77 7.83L16.72 8.07L16.59 8.27L16.39 8.41"
-      "L16.14 8.46L15.9 8.41L15.7 8.27L15.56 8.07L15.51 7.83L15.56 7.58L15.7 7.38L15.9 7.25L16.14 7.2L16.39 7.25"
-      "L16.59 7.38L16.72 7.58L16.77 7.83ZM19.58 7.83L19.53 8.07L19.4 8.27L19.2 8.41L18.95 8.46L18.71 8.41L18.51 8.27"
-      "L18.38 8.07L18.33 7.83L18.38 7.58L18.51 7.38L18.71 7.25L18.95 7.2L19.2 7.25L19.4 7.38L19.53 7.58L19.58 7.83Z"
-      "M18.18 9.23L18.13 9.48L17.99 9.68L17.79 9.81L17.55 9.86L17.3 9.81L17.1 9.68L16.97 9.48L16.92 9.23L16.97 8.99"
-      "L17.1 8.79L17.3 8.65L17.55 8.6L17.79 8.65L17.99 8.79L18.13 8.99L18.18 9.23Z", false },
-};
-struct Edge { double x0, y0, x1, y1; };
-
-// Flattens SVG path data into straight edges (curves split into 16 segments).
-std::vector<Edge> FlattenSvg(const char* d) {
-    std::vector<Edge> e;
-    double x = 0, y = 0, sx = 0, sy = 0;
-    char cmd = 0;
-    const char* p = d;
-    auto num = [&](double& v) {
-        while (*p == ' ' || *p == ',') p++;
-        char* end = nullptr;
-        v = strtod(p, &end);
-        bool ok = end != p;
-        p = end;
-        return ok;
-    };
-    auto line = [&](double nx, double ny) { e.push_back({ x, y, nx, ny }); x = nx; y = ny; };
-    for (;;) {
-        while (*p == ' ' || *p == ',') p++;
-        if (!*p) break;
-        if (isalpha((unsigned char)*p)) cmd = *p++;
-        bool rel = islower((unsigned char)cmd) != 0;
-        double ox = rel ? x : 0, oy = rel ? y : 0;
-        double a[6];
-        switch (toupper((unsigned char)cmd)) {
-            case 'M':
-                if (!num(a[0]) || !num(a[1])) return e;
-                x = sx = ox + a[0]; y = sy = oy + a[1];
-                cmd = rel ? 'l' : 'L';  // further pairs are lines
-                break;
-            case 'L':
-                if (!num(a[0]) || !num(a[1])) return e;
-                line(ox + a[0], oy + a[1]);
-                break;
-            case 'H':
-                if (!num(a[0])) return e;
-                line(ox + a[0], y);
-                break;
-            case 'V':
-                if (!num(a[0])) return e;
-                line(x, oy + a[0]);
-                break;
-            case 'C': {
-                for (double& v : a) if (!num(v)) return e;
-                double x0 = x, y0 = y;
-                for (int i = 1; i <= 16; i++) {
-                    double t = i / 16.0, u = 1 - t;
-                    double bx = u * u * u * x0 + 3 * u * u * t * (ox + a[0]) + 3 * u * t * t * (ox + a[2]) + t * t * t * (ox + a[4]);
-                    double by = u * u * u * y0 + 3 * u * u * t * (oy + a[1]) + 3 * u * t * t * (oy + a[3]) + t * t * t * (oy + a[5]);
-                    line(bx, by);
-                }
-                break;
-            }
-            case 'Z':
-                line(sx, sy);
-                break;
-            default:
-                return e;
-        }
-    }
-    return e;
-}
-
-// Coverage mask of an icon made of SVG paths in a 24 x 24 view box, `size` pixels square before it is
-// cropped to its ink. `mirror` flips it left to right (the other earbud). 4x4 supersampled.
-Mask SvgMask(const SvgPath* paths, size_t count, int size, bool mirror) {
-    std::vector<std::pair<std::vector<Edge>, bool>> shapes;
-    for (size_t i = 0; i < count; i++) shapes.push_back({ FlattenSvg(paths[i].d), paths[i].evenOdd });
-    double scale = size / 24.0;
-    std::vector<BYTE> full((size_t)size * size, 0);
-    for (int y = 0; y < size; y++)
-        for (int x = 0; x < size; x++) {
-            int c = 0;
-            for (int sy = 0; sy < 4; sy++)
-                for (int sxi = 0; sxi < 4; sxi++) {
-                    double px = (x + (sxi + 0.5) / 4) / scale, py = (y + (sy + 0.5) / 4) / scale;
-                    if (mirror) px = 24 - px;
-                    bool in = false;
-                    for (const auto& sh : shapes) {
-                        int wind = 0;
-                        for (const Edge& g : sh.first) {
-                            if ((g.y0 <= py) == (g.y1 <= py)) continue;
-                            double ix = g.x0 + (py - g.y0) * (g.x1 - g.x0) / (g.y1 - g.y0);
-                            if (ix > px) wind += g.y1 > g.y0 ? 1 : -1;
-                        }
-                        if (sh.second ? (wind & 1) : wind != 0) { in = true; break; }
-                    }
-                    if (in) c++;
-                }
-            full[(size_t)y * size + x] = (BYTE)(c * 255 / 16);
-        }
-    Mask m;
-    int x0 = size, y0 = size, x1 = -1, y1 = -1;
-    for (int y = 0; y < size; y++)
-        for (int x = 0; x < size; x++)
-            if (full[(size_t)y * size + x]) { x0 = std::min(x0, x); x1 = std::max(x1, x); y0 = std::min(y0, y); y1 = std::max(y1, y); }
-    if (x1 < 0) return m;
-    m.w = x1 - x0 + 1;
-    m.h = y1 - y0 + 1;
-    m.a.resize((size_t)m.w * m.h);
-    for (int y = 0; y < m.h; y++)
-        for (int x = 0; x < m.w; x++) m.a[(size_t)y * m.w + x] = full[(size_t)(y0 + y) * size + x0 + x];
-    return m;
-}
-
-// The left earbud is drawn as in the SVG (ear tip pointing right); the right one is its mirror image.
-Mask EarbudMask(int h, bool right) { return SvgMask(kBudIcon, std::size(kBudIcon), h, right); }
-Mask CaseMask(int h) { return SvgMask(kCaseIcon, std::size(kCaseIcon), h, false); }
-Mask ScufMask(int h) { return SvgMask(kScufIcon, std::size(kScufIcon), h, false); }
-
-// Three arrangements of the same pieces:
-//  * normal: "[icon] 30%  [icon] 93%" in one row (unchanged default)
-//  * stacked (menu option, from PR #525): each device's icon above its percentage, to save width;
-//    used only when the taskbar is tall enough, otherwise the normal row
-//  * vertical (left / right taskbar, from PR #321): one device per row block, stacked top to bottom
-// `width` and `height` return the strip's size; in the vertical layout the width is the bar's.
-std::wstring MonitorId(HWND bar);
-
-// `monitor`: the id of the monitor whose taskbar is drawn; devices hidden on it are left out (empty: none are).
-std::vector<Piece> Layout(int barW, int barH, int& width, int& height, const std::wstring& monitor) {
-    Rgb fg = g_light ? Rgb{ 0, 0, 0 } : Rgb{ 255, 255, 255 };
-    Rgb red = g_light ? Rgb{ 196, 30, 40 } : Rgb{ 255, 90, 90 };
-    Rgb charge = g_light ? Rgb{ 0, 120, 212 } : Rgb{ 96, 205, 255 };
-    Rgb full = g_light ? Rgb{ 16, 124, 16 } : Rgb{ 108, 203, 95 };  // Windows "success" green
-    HFONT icons = MakeFont(Px(16), FW_NORMAL, L"Segoe Fluent Icons", L"Segoe MDL2 Assets");
-    HFONT bolt = MakeFont(Px(11), FW_NORMAL, L"Segoe Fluent Icons", L"Segoe MDL2 Assets");
-    HFONT text = MakeFont(Px(13), FW_NORMAL, L"Segoe UI Variable Text", L"Segoe UI", Px(12));
-    HFONT caption = MakeFont(std::max(8, Px(7)), FW_SEMIBOLD, L"Segoe UI Variable Text", L"Segoe UI");  // never under 8 px
-    // Ring style (PR #110) is drawn in the normal one-row layout only; stacked and vertical keep the text.
-    const bool ring = (g_style == widget::Style::Ring || g_autoRing) && barH <= barW;
-    HFONT ringIcons = ring ? MakeFont(Px(14), FW_NORMAL, L"Segoe Fluent Icons", L"Segoe MDL2 Assets") : nullptr;  // ~60% of the space inside the ring
-
-    std::vector<Piece> out;
-    struct Slot { int icon, label, bolt; };  // indices of one device's pieces
-    std::vector<Slot> slots;
-    if (g_items.empty()) out.push_back({ RenderMask(std::wstring(1, kBatteryUnknown), icons, g_light), fg, 110, 0 });
-    auto hiddenHere = [&](size_t i) {
-        const auto& h = g_items[i].hiddenOn;
-        return !monitor.empty() && std::find(h.begin(), h.end(), monitor) != h.end();
-    };
-    size_t lastShown = g_items.size();  // the last device drawn on this taskbar (no gap after it)
-    for (size_t i = 0; i < g_items.size(); i++)
-        if (!hiddenHere(i)) lastShown = i;
-    for (size_t i = 0; i < g_items.size(); i++) {
-        if (hiddenHere(i)) continue;  // chosen not to be shown on this monitor's taskbar
-        const auto& it = g_items[i];
-        int a = it.dim ? 120 : 255;
-        // The device's own colour (chosen in its menu), else its brand colour (only set while brand colours
-        // are on), else the plain foreground.
-        bool branded = it.accent != Accent::None || it.color >= 0;
-        BrandColor bc = AccentColor(it.accent, g_light);
-        Rgb accent = it.color >= 0 ? Rgb{ (BYTE)(it.color >> 16), (BYTE)(it.color >> 8), (BYTE)it.color } : Rgb{ bc.r, bc.g, bc.b };
-        if (ring) {
-            // The arc is the charge: red when low, blue while charging, else the brand color (if any); the
-            // faint full circle is the track. The device glyph keeps the brand color, so the brand still shows.
-            int d = Px(28);
-            d += d & 1;
-            Piece glyph{ it.scufOutline ? ScufMask(Px(18)) : RenderMask(std::wstring(1, ItemGlyph(it)), ringIcons, g_light),
-                         it.alert ? red : branded ? accent : fg, a, 0 };
-            bool image = ImagePiece(it, Px(16), glyph.m, glyph.rgba);
-            // Brand colours keep their glow here too; a device's own colour only glows when that is chosen for it.
-            if ((it.glow || (it.accent != Accent::None && it.color < 0)) && !image && !it.dim) {
-                glyph.haloR = Px(2);
-                glyph.halo = Halo(glyph.m, glyph.haloR);
-                glyph.haloAlpha = g_light ? 60 : 140;
-            }
-            // The icon is placed in whole pixels: where its size and the ring's differ by an odd number, the
-            // ring's mask grows by one so its centre moves half a pixel and the icon sits exactly in the middle.
-            int rw = d + ((d - glyph.m.w) & 1), rh = d + ((d - glyph.m.h) & 1);
-            Mask track, arc;
-            RingMasks(rw, rh, d, std::max(2.0, d / 13.0), it.percent >= 0 ? it.percent / 100.0 : 0.0, track, arc);
-            int base = (int)out.size();
-            out.push_back({ std::move(track), fg, a * (g_light ? 45 : 60) / 255, i < lastShown ? Px(8) : 0 });
-            Piece arcPiece{ std::move(arc), it.charging ? charge : it.low || it.alert ? red : branded ? accent : fg, a, 0 };
-            arcPiece.anchor = base;
-            out.push_back(std::move(arcPiece));
-            glyph.anchor = base;
-            glyph.bx = (rw - glyph.m.w) / 2;
-            glyph.by = (rh - glyph.m.h) / 2;
-            out.push_back(std::move(glyph));
-            for (size_t k = (size_t)base; k < out.size(); k++) out[k].item = (int)i;  // the hover card finds it
-            continue;
-        }
-        Rgb tc = it.low || it.alert ? red : fg;
-        bool mark = it.charging || it.full;  // bolt while charging, green check mark once full
-        int linkKind = it.link ? it.link : it.wirelessLink ? 1 : 0;
-        bool link = !mark && g_connectionIcons && linkKind > 0;  // connection mark otherwise (opt-in)
-        size_t glyph = out.size();
-        const size_t first = glyph;  // every piece of this device, for the hover card
-        slots.push_back({ (int)glyph, (int)glyph + 1, mark || link ? (int)glyph + 2 : -1 });
-        const bool buds = it.budLeft >= 0 || it.budRight >= 0;
-        // Earbuds in the one-row layout: "[left bud] 80  [right bud] 75", each level next to its own bud.
-        const bool budRow = buds && g_style != widget::Style::CompactPercent && g_style != widget::Style::CompactBar && barH <= barW;
-        const int budH = Px(19);
-        if (budRow && it.budLeft >= 0 && it.budRight >= 0) {
-            Piece lb{ EarbudMask(budH, false), branded ? accent : fg, a, Px(4) };
-            out.push_back(std::move(lb));
-            Rgb lc = !it.charging && it.budLeft <= kLowBuds ? red : fg;
-            out.push_back({ RenderMask(std::to_wstring(it.budLeft) + (g_showPercentSign ? L"%" : L""), text, g_light), lc, a, Px(8) });
-            glyph = out.size();  // the right bud's pieces carry the bolt and caption below
-            slots.back() = { (int)glyph, (int)glyph + 1, mark || link ? (int)glyph + 2 : -1 };
-        }
-        Piece icon{ buds ? EarbudMask(budH, budRow && it.budRight >= 0)
-                         : it.scufOutline ? ScufMask(Px(22))
-                         : RenderMask(std::wstring(1, ItemGlyph(it)), icons, g_light),
-                    it.alert ? red : branded ? accent : fg, a, budRow ? Px(4) : Px(5) };
-        bool image = !buds && ImagePiece(it, Px(18), icon.m, icon.rgba);
-        // Brand colours come with their glow; a device's own colour only glows when that is chosen for it.
-        bool glow = it.glow || (it.accent != Accent::None && it.color < 0 && !image);
-        if (glow && !it.dim) {
-            icon.haloR = Px(3);
-            icon.halo = Halo(icon.m, icon.haloR);
-            icon.haloAlpha = g_light ? 60 : 140;
-        }
-        icon.charging = g_animateCharging && it.charging && !it.full && !image;
-        out.push_back(std::move(icon));
-        std::wstring t = !it.text.empty() ? it.text : it.percent >= 0 ? std::to_wstring(it.percent) + (g_showPercentSign ? L"%" : L"") : L"?";
-        if (budRow) {
-            int v = it.budRight >= 0 ? it.budRight : it.budLeft;
-            t = std::to_wstring(v) + (g_showPercentSign ? L"%" : L"");
-            tc = !it.charging && v <= kLowBuds ? red : fg;
-        } else if (buds && it.text.empty() && it.budLeft >= 0 && it.budRight >= 0) {
-            t = std::to_wstring(it.budLeft) + L" · " + std::to_wstring(it.budRight);  // stacked / vertical: "80 · 75"
-        }
-        Piece label{ RenderMask(t, text, g_light), tc, a, mark || link ? Px(2) : 0 };
-        if (g_style == widget::Style::CompactBar && it.percent >= 0 && !budRow) {
-            // Bar only: no number, just room for the bar as wide as the icon (its height adds nothing).
-            label.m = Mask{};
-            label.m.w = out[glyph].m.w;
-        }
-        if (it.percent >= 0 && g_style != widget::Style::CompactPercent && !budRow &&
-            (g_style == widget::Style::CompactBar || g_showLevelBar)) {  // compact with the number: no bar
-            label.barPct = it.percent;
-            // Blue while charging, red when low; otherwise the brand color, or the percentage's own color.
-            label.barColor = it.charging && !it.full ? charge : it.low ? red : branded ? accent : tc;
-        }
-        if (budRow && it.budCase >= 0) {
-            label.gapAfter = Px(8);
-            out.push_back(std::move(label));
-            out.push_back({ CaseMask(Px(18)), branded ? accent : fg, a, Px(4) });
-            out.push_back({ RenderMask(std::to_wstring(it.budCase) + (g_showPercentSign ? L"%" : L""), text, g_light), fg, a,
-                            mark || link ? Px(2) : 0 });
-        } else {
-            out.push_back(std::move(label));
-        }
-        if (mark) out.push_back({ RenderMask(std::wstring(1, it.full ? kCheck : kBolt), bolt, g_light), it.full ? full : charge, a, 0 });
-        else if (link) {
-            wchar_t m = linkKind == 2 ? kBluetoothMark : linkKind == 3 ? kUsbMark : kWifi;
-            out.push_back({ RenderMask(std::wstring(1, m), bolt, g_light), fg, a * 160 / 255, 0 });
-        }
-        out.back().gapAfter = i < lastShown ? Px(14) : 0;
-        if (!it.label.empty()) {  // tiny caption in the bottom-right corner of the icon
-            Piece c{ RenderMask(it.label, caption, g_light), fg, a, 0 };
-            c.anchor = (int)glyph;
-            c.bx = out[glyph].m.w - c.m.w + Px(3);
-            c.by = out[glyph].m.h - c.m.h + Px(3);
-            out.push_back(c);
-        }
-        for (size_t k = first; k < out.size(); k++) out[k].item = (int)i;
-    }
-    DeleteObject(icons);
-    DeleteObject(bolt);
-    DeleteObject(text);
-    DeleteObject(caption);
-    if (ringIcons) DeleteObject(ringIcons);
-
-    height = barH;
-    const int rowGap = Px(2);
-    const int barRoom = Px(3) + std::max(2, Px(2));  // space for the level bar under the text
-    int iconH = 0, textH = 0;
-    bool hasBar = false;
-    for (const Slot& s : slots) {
-        iconH = std::max(iconH, out[s.icon].m.h);
-        textH = std::max(textH, out[s.label].m.h);
-        hasBar |= out[s.label].barPct >= 0;
-    }
-    bool vertical = barH > barW;  // per bar: a secondary taskbar can be docked differently from the main one
-    const int stackedBarRoom = hasBar ? barRoom : 0;
-    const int stackedPadding = Px(2);  // Minimum space above and below the stack (small: fits 40 px taskbars).
-    bool compact = g_style == widget::Style::CompactPercent || g_style == widget::Style::CompactBar;
-    bool stacked = !vertical && compact && !slots.empty() &&
-                   barH >= iconH + rowGap + textH + stackedBarRoom + 2 * stackedPadding;
-    if (vertical) {
-        // One block per device, centred in the bar's width: icon, then the percentage (and bolt) under it.
-        // Spaced like the notification area's own icons, so the column reads as part of it.
-        width = barW;
-        const int pad = Px(10), blockGap = Px(12), iconGap = Px(3);
-        int y = pad;
-        if (slots.empty()) {
-            // No devices yet (startup, or the last one disconnected): only the placeholder icon. Without this
-            // branch the row layout below would keep height = barH, and on a left / right taskbar barH is the
-            // whole screen height, so the strip covered the entire taskbar.
-            Piece& ic = out[0];
-            ic.px = (barW - ic.m.w) / 2;
-            ic.py = y;
-            height = y + ic.m.h + pad;
-            return out;
-        }
-        for (const Slot& s : slots) {
-            Piece& ic = out[s.icon];
-            Piece& lb = out[s.label];
-            int boltW = s.bolt >= 0 ? Px(2) + out[s.bolt].m.w : 0;
-            ic.px = (barW - ic.m.w) / 2;
-            ic.py = y;
-            y += ic.m.h + iconGap;
-            lb.px = (barW - lb.m.w - boltW) / 2;
-            lb.py = y;
-            if (s.bolt >= 0) {
-                out[s.bolt].px = lb.px + lb.m.w + Px(2);
-                out[s.bolt].py = y + (lb.m.h - out[s.bolt].m.h) / 2;
-            }
-            y += lb.m.h + (lb.barPct >= 0 ? barRoom : 0) + blockGap;
-        }
-        height = y - blockGap + pad;
-        return out;
-    }
-    if (stacked) {
-        // Icon on top (bolt to its right), percentage centred under it; the pair centred in the bar's height.
-        int top = (barH - (iconH + rowGap + textH + stackedBarRoom)) / 2;
-        int x = Px(8);
-        for (const Slot& s : slots) {
-            Piece& ic = out[s.icon];
-            Piece& lb = out[s.label];
-            int boltW = s.bolt >= 0 ? Px(2) + out[s.bolt].m.w : 0;
-            int slotW = std::max(ic.m.w + boltW, lb.m.w);
-            ic.px = x + (slotW - ic.m.w - boltW) / 2;
-            ic.py = top + (iconH - ic.m.h) / 2;
-            if (s.bolt >= 0) {
-                out[s.bolt].px = ic.px + ic.m.w + Px(2);
-                out[s.bolt].py = top + (iconH - out[s.bolt].m.h) / 2;
-            }
-            lb.px = x + (slotW - lb.m.w) / 2;
-            lb.py = top + iconH + rowGap;
-            x += slotW + Px(10);
-        }
-        width = x - Px(10) + Px(8);
-        return out;
-    }
-    width = Px(8) * 2;
-    for (auto& p : out)
-        if (p.anchor < 0) width += p.m.w + p.gapAfter;
-    return out;
-}
 
 // Each device's area in a strip (client coordinates), from the last paint: the primary strip's, and each
 // mirror keeps its own. Neighbouring areas meet halfway between devices, so there is no dead gap.
 std::vector<RECT> g_itemRects;
+
+// Shows `cv` in a layered window, at `at` when given (screen).
+bool Update(HWND wnd, const kui::Canvas& cv, const POINT* at) {
+    HDC screen = GetDC(nullptr);
+    if (!screen) return false;
+    GdiFlush();
+    SIZE sz{ cv.w, cv.h };
+    POINT src{ 0, 0 }, dst = at ? *at : src;
+    BLENDFUNCTION bf{ AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+    const bool ok = UpdateLayeredWindow(wnd, screen, at ? &dst : nullptr, &sz, cv.dc, &src, 0, &bf, ULW_ALPHA) != FALSE;
+    ReleaseDC(nullptr, screen);
+    return ok;
+}
+
+std::wstring MonitorId(HWND bar);
+
+// How the strip on `wnd` is drawn.
+strip_view::Look LookOf(HWND wnd, bool hover) {
+    strip_view::Look l;
+    l.style = g_look;
+    l.dark = !g_light;
+    l.scale = Dpi() / 96.0f;
+    l.percentSign = g_showPercentSign;
+    l.levelBar = g_showLevelBar;
+    l.smaller = g_small;
+    l.ring = g_style == widget::Style::Ring || g_autoRing;
+    l.stacked = !l.ring && (g_style == widget::Style::CompactPercent || g_style == widget::Style::CompactBar);
+    l.barOnly = l.stacked && g_style == widget::Style::CompactBar;
+    l.links = g_connectionIcons;
+    l.animate = g_animateCharging && !kui::MotionOff();
+    l.plate = g_background && !g_myFinder;
+    l.ghost = wnd && wnd == g_ghost;
+    if (l.ghost) l.plate = false;
+    l.shift = Px(g_heightOffset);
+    l.hover = hover ? g_hoverItem : -1;
+    // Nearly transparent, so the whole strip receives the mouse. On the bottom place of a vertical taskbar it goes on
+    // in the taskbar's colour. MyFinder needs alpha 0: even nearly transparent fills cause blur flashes there; the
+    // composited window still takes clicks on transparent pixels.
+    if (wnd == g_wnd && g_fill) l.clear = 0xFF000000 | GetRValue(g_fillColor) << 16 | GetGValue(g_fillColor) << 8 | GetBValue(g_fillColor);
+    if (g_myFinder && wnd == g_wnd) l.clear = 0;
+    return l;
+}
 
 // Draws the strip for one window: the primary one or a mirror on a secondary taskbar.
 // Returns true only when the layered surface was updated with a valid non-empty size.
 bool PaintStrip(HWND wnd, HWND taskbar, bool hover, SIZE& size, std::vector<RECT>& itemRects) {
     if (!wnd || !taskbar || !IsWindow(wnd) || !IsWindow(taskbar)) return false;
     RECT bar{};
-    if (!GetClientRect(taskbar, &bar)) return false;
-    int W = 0, H = 0;
+    if (!GetClientRect(taskbar, &bar) || bar.right <= 0 || bar.bottom <= 0) return false;
     bool perMonitor = false;  // the monitor id is only looked up when some device is hidden on some monitor
     for (const auto& it : g_items) perMonitor |= !it.hiddenOn.empty();
-    auto pieces = Layout(bar.right - bar.left, bar.bottom - bar.top, W, H, perMonitor ? MonitorId(taskbar) : std::wstring());
-    if (W <= 0 || H <= 0) return false;
-    Canvas cv(W, H);
-
-    // Nearly transparent background so the whole strip receives mouse input,
-    // plus a rounded hover highlight like the system tray icons have.
-    DWORD clear = 0x01000000;
-    if (wnd == g_wnd && g_fill)  // bottom place on a vertical taskbar: continue the taskbar's colour
-        clear = 0xFF000000 | ((DWORD)GetRValue(g_fillColor) << 16) | ((DWORD)GetGValue(g_fillColor) << 8) |
-                GetBValue(g_fillColor);
-    // MyFinder needs alpha 0: even nearly transparent fills cause blur flashes there; the composited
-    // window still takes clicks on transparent pixels.
-    if (g_myFinder && wnd == g_wnd) clear = 0;
-    for (auto& p : cv.px) p = clear;
-    auto roundRect = [&](int inset, int r, Rgb c, int a) {
-        for (int y = inset; y < H - inset; y++)
-            for (int x = 0; x < W; x++) {
-                int dx = x < r ? r - x : (x >= W - r ? x - (W - r - 1) : 0);
-                int dy = y < inset + r ? inset + r - y : (y >= H - inset - r ? y - (H - inset - r - 1) : 0);
-                if (dx * dx + dy * dy <= r * r) cv.Blend(x, y, c, a);
-            }
-    };
-    // Optional plate in the taskbar's own colours: keeps the text readable when a taskbar theme
-    // (e.g. Windhawk's Taskbar Styler) makes the bar transparent over the wallpaper.
-    Rgb barColor = g_light ? Rgb{ 243, 243, 243 } : Rgb{ 32, 32, 32 };
-    if (g_background && !g_myFinder) roundRect(Px(4), Px(6), barColor, 240);
-    if (hover && !g_myFinder) roundRect(Px(4), Px(4), g_light ? Rgb{ 0, 0, 0 } : Rgb{ 255, 255, 255 }, g_light ? 20 : 26);
-
-    int x = Px(8);
-    Rgb track = g_light ? Rgb{ 0, 0, 0 } : Rgb{ 255, 255, 255 };
-    // "Height on the taskbar": the content moves up or down inside the full-height strip (horizontal bars only).
-    const bool verticalBar = bar.bottom - bar.top > bar.right - bar.left;
-    const int shift = verticalBar ? 0 : std::clamp(Px(g_heightOffset), -H / 3, H / 3);
-    std::vector<int> xs(pieces.size()), ys(pieces.size());
-    for (size_t i = 0; i < pieces.size(); i++) {
-        const Piece& p = pieces[i];
-        if (p.anchor < 0) {
-            bool fixed = p.px != INT_MIN;  // stacked / vertical layout: Layout() placed it
-            xs[i] = fixed ? p.px : x;
-            ys[i] = (fixed ? p.py : (H - p.m.h) / 2) + shift;
-            if (p.haloR) cv.Draw(p.halo, xs[i] - p.haloR, ys[i] - p.haloR, p.color, p.haloAlpha * p.alpha / 255);
-            if (p.barPct >= 0) {
-                // The bar spans the text's width, like Synapse's battery bar; in the row layout text and bar
-                // are centred together.
-                int bh = std::max(2, Px(2)), gap = Px(3);
-                if (!fixed) ys[i] = (H - (p.m.h + gap + bh)) / 2 + shift;
-                int by = ys[i] + p.m.h + gap;
-                int fill = std::max(p.barPct > 0 ? 1 : 0, (p.barPct * p.m.w + 50) / 100);
-                for (int yy = by; yy < by + bh; yy++)
-                    for (int xx = 0; xx < p.m.w; xx++)
-                        cv.Blend(xs[i] + xx, yy, xx < fill ? p.barColor : track, xx < fill ? p.alpha : 45 * p.alpha / 255);
-            }
-            if (!fixed) x += p.m.w + p.gapAfter;
-        } else if (p.haloR) {  // ring style's icon inside its ring, with the brand glow
-            xs[i] = xs[p.anchor] + p.bx;
-            ys[i] = ys[p.anchor] + p.by;
-            cv.Draw(p.halo, xs[i] - p.haloR, ys[i] - p.haloR, p.color, p.haloAlpha * p.alpha / 255);
-        } else {  // caption: one-pixel outline in the taskbar's colour so it reads over the icon's lines
-            xs[i] = xs[p.anchor] + p.bx;
-            ys[i] = ys[p.anchor] + p.by;
-            for (int oy = -1; oy <= 1; oy++)
-                for (int ox = -1; ox <= 1; ox++)
-                    if (ox || oy) cv.Draw(p.m, xs[i] + ox, ys[i] + oy, barColor, 255);
-        }
-        if (p.charging) {
-            // Green fills the icon bottom to top, then drains from the bottom: a 2.4 s loop that ignores the
-            // level (the percentage and bar show that). The empty part stays in the normal colour, a bit dimmer.
-            Rgb green = g_light ? Rgb{ 0, 160, 40 } : Rgb{ 30, 230, 80 };
-            double t = (GetTickCount64() % 2400) / 2400.0;
-            int head = t < 0.5 ? (int)(p.m.h * t * 2) : p.m.h;
-            int tail = t < 0.5 ? 0 : (int)(p.m.h * (t - 0.5) * 2);
-            cv.Draw(p.m, xs[i], ys[i], p.color, p.alpha * 80 / 100);
-            cv.Draw(p.m, xs[i], ys[i], green, p.alpha, p.m.h - tail, p.m.h - head);
-        } else if (!p.rgba.empty()) {  // a device's own icon, in its own colours
-            for (int yy = 0; yy < p.m.h; yy++)
-                for (int xx = 0; xx < p.m.w; xx++) {
-                    DWORD c = p.rgba[(size_t)yy * p.m.w + xx];
-                    if (c >> 24) cv.Blend(xs[i] + xx, ys[i] + yy, Rgb{ (BYTE)(c >> 16), (BYTE)(c >> 8), (BYTE)c }, (int)(c >> 24) * p.alpha / 255);
-                }
-        } else {
-            cv.Draw(p.m, xs[i], ys[i], p.color, p.alpha);
-        }
-    }
-
-    // Where each device sits, for the hover card: the span of its pieces, widened to meet its neighbours.
-    itemRects.assign(g_items.size(), RECT{ INT_MAX, INT_MAX, INT_MIN, INT_MIN });
-    for (size_t i = 0; i < pieces.size(); i++) {
-        int k = pieces[i].item;
-        if (k < 0 || k >= (int)itemRects.size()) continue;
-        RECT& r = itemRects[k];
-        r.left = std::min(r.left, (LONG)xs[i]);
-        r.top = std::min(r.top, (LONG)ys[i]);
-        r.right = std::max(r.right, (LONG)(xs[i] + pieces[i].m.w));
-        r.bottom = std::max(r.bottom, (LONG)(ys[i] + pieces[i].m.h));
-    }
-    // Devices not drawn on this taskbar (hidden on its monitor) have an empty area and are skipped here.
-    int prev = -1;
-    for (size_t k = 0; k < itemRects.size(); k++) {
-        RECT& r = itemRects[k];
-        if (r.left > r.right) { r = RECT{}; continue; }
-        if (g_vertical) {  // devices one under the other: full width, split the height
-            r.left = 0;
-            r.right = W;
-            r.top = prev < 0 ? 0 : (itemRects[prev].bottom + r.top) / 2;
-        } else {
-            r.top = 0;
-            r.bottom = H;
-            r.left = prev < 0 ? 0 : (itemRects[prev].right + r.left) / 2;
-        }
-        prev = (int)k;
-    }
-    int next = -1;
-    for (size_t k = itemRects.size(); k-- > 0;) {
-        if (IsRectEmpty(&itemRects[k])) continue;
-        if (next >= 0) {
-            if (g_vertical) itemRects[k].bottom = itemRects[next].top;
-            else itemRects[k].right = itemRects[next].left;
-        }
-        next = (int)k;
-    }
-    int lastArea = -1;
-    for (size_t k = 0; k < itemRects.size(); k++)
-        if (!IsRectEmpty(&itemRects[k])) lastArea = (int)k;
-    if (lastArea >= 0) {
-        if (g_vertical) itemRects[lastArea].bottom = H;
-        else itemRects[lastArea].right = W;
-    }
-
+    strip_view::Look look = LookOf(wnd, hover);
+    look.shift = std::clamp(look.shift, -(int)bar.bottom / 3, (int)bar.bottom / 3);
+    auto cv = strip_view::Strip(g_items, bar.right, bar.bottom, look, perMonitor ? MonitorId(taskbar) : std::wstring(), itemRects);
+    if (!cv || !cv->px) return false;
+    if (look.ghost) cv->Dim(0.65f);
+    const int W = cv->w, H = cv->h;
     if (g_myFinder && wnd == g_wnd) {
         if (!g_compositionReady) return false;
-        if (!g_composition.Paint(cv.px.data(), W, H, W * 4)) {
-            g_compositionReady = g_composition.Initialize(g_wnd) && g_composition.Paint(cv.px.data(), W, H, W * 4);
+        if (!g_composition.Paint(cv->px, W, H, W * 4)) {
+            g_compositionReady = g_composition.Initialize(g_wnd) && g_composition.Paint(cv->px, W, H, W * 4);
             if (!g_compositionReady) {
                 ShowWindow(g_wnd, SW_HIDE);
                 return false;
@@ -1544,35 +811,9 @@ bool PaintStrip(HWND wnd, HWND taskbar, bool hover, SIZE& size, std::vector<RECT
         g_lastW = -1;
         return true;
     }
-    HDC screen = GetDC(nullptr);
-    if (!screen) return false;
-    HDC mem = CreateCompatibleDC(screen);
-    if (!mem) {
-        ReleaseDC(nullptr, screen);
-        return false;
-    }
-    BITMAPINFO bi{};
-    bi.bmiHeader = { sizeof(BITMAPINFOHEADER), W, -H, 1, 32, BI_RGB };
-    void* bits = nullptr;
-    HBITMAP bmp = CreateDIBSection(mem, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
-    if (!bmp || !bits) {
-        if (bmp) DeleteObject(bmp);
-        DeleteDC(mem);
-        ReleaseDC(nullptr, screen);
-        return false;
-    }
-    memcpy(bits, cv.px.data(), (size_t)W * H * 4);
-    HGDIOBJ ob = SelectObject(mem, bmp);
-    SIZE sz{ W, H };
-    POINT src{ 0, 0 };
-    BLENDFUNCTION bf{ AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
-    bool updated = UpdateLayeredWindow(wnd, screen, nullptr, &sz, mem, &src, 0, &bf, ULW_ALPHA) != FALSE;
-    if (updated) size = { W, H };
-    SelectObject(mem, ob);
-    DeleteObject(bmp);
-    DeleteDC(mem);
-    ReleaseDC(nullptr, screen);
-    return updated;
+    if (!Update(wnd, *cv, nullptr)) return false;
+    size = { W, H };
+    return true;
 }
 
 void Paint() {
@@ -1965,9 +1206,114 @@ void SyncMirrors() {
     for (auto& m : g_mirrors) PositionMirror(m);
 }
 
+// ---- floating ----
+
+void LoadFloat() {
+    if (g_floatLoaded) return;
+    g_floatLoaded = true;
+    DWORD v = 0, sz = sizeof(v);
+    g_floatMode = RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, L"WidgetFloat", RRF_RT_REG_DWORD, nullptr, &v, &sz) == ERROR_SUCCESS && v;
+    wchar_t buf[512] = {};
+    DWORD size = sizeof(buf);
+    if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, L"WidgetFloatPos", RRF_RT_REG_SZ, nullptr, buf, &size) == ERROR_SUCCESS) {
+        std::wstring f = buf;  // "fx,fy,monitor id"
+        size_t a = f.find(L','), b = a == std::wstring::npos ? a : f.find(L',', a + 1);
+        if (b != std::wstring::npos) {
+            g_floatFx = std::clamp(_wtoi(f.substr(0, a).c_str()), 0, 10000);
+            g_floatFy = std::clamp(_wtoi(f.substr(a + 1, b - a - 1).c_str()), 0, 10000);
+            g_floatMonitor = f.substr(b + 1);
+        }
+    }
+}
+
+strip_place::Rect WorkArea(HMONITOR mon) {
+    MONITORINFO mi{ sizeof(mi) };
+    GetMonitorInfoW(mon, &mi);
+    return { mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom };
+}
+
+// The monitor the floating strip was saved on, or the main one when that monitor is gone.
+HMONITOR FloatMonitor() {
+    HMONITOR found = nullptr;
+    if (!g_floatMonitor.empty()) {
+        struct Find { const std::wstring* id; HMONITOR mon; } f{ &g_floatMonitor, nullptr };
+        EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR m, HDC, LPRECT, LPARAM lp) -> BOOL {
+            auto* f = reinterpret_cast<Find*>(lp);
+            if (widget::MonitorIdOf(m) == *f->id) { f->mon = m; return FALSE; }
+            return TRUE;
+        }, reinterpret_cast<LPARAM>(&f));
+        found = f.mon;
+    }
+    return found ? found : MonitorFromPoint(POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
+}
+
+// Saves where the floating strip (or its copy) is: its monitor and its place in that monitor's work area.
+void SaveFloatPos(const RECT& r) {
+    HMONITOR mon = MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST);
+    strip_place::FloatFractions(WorkArea(mon), r.right - r.left, r.bottom - r.top, Px(12), r.left, r.top, g_floatFx, g_floatFy);
+    g_floatMonitor = widget::MonitorIdOf(mon);
+    std::wstring v = std::to_wstring(g_floatFx) + L"," + std::to_wstring(g_floatFy) + L"," + g_floatMonitor;
+    RegSetKeyValueW(HKEY_CURRENT_USER, kSettingsKey, L"WidgetFloatPos", REG_SZ, v.c_str(), (DWORD)((v.size() + 1) * sizeof(wchar_t)));
+}
+
+// The floating strip is drawn like the taskbar strip, on a plate so it reads over any window.
+void PaintFloat() {
+    if (!g_float) return;
+    const bool plate = g_background;
+    g_background = true;
+    if (!PaintStrip(g_float, g_taskbar, g_floatHover, g_floatSize, g_floatRects)) g_floatSize = {};
+    g_background = plate;
+}
+
+// Puts the floating strip at its saved place (made and painted first if needed).
+void PlaceFloat() {
+    if (!g_float) {
+        g_float = CreateWindowExW(WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW, kClass, L"", WS_POPUP, 0, 0, 1, 1,
+                                  nullptr, nullptr, g_inst, nullptr);
+        if (!g_float) return;
+        SetSummary(g_float);
+        PaintFloat();
+    }
+    if (g_floatSize.cx <= 0 || g_floatSize.cy <= 0) PaintFloat();
+    if (g_floatSize.cx <= 0 || g_floatSize.cy <= 0) { ShowWindow(g_float, SW_HIDE); return; }
+    strip_place::Rect r = strip_place::FloatRect(WorkArea(FloatMonitor()), g_floatSize.cx, g_floatSize.cy, Px(12), g_floatFx, g_floatFy);
+    RECT now{};
+    if (IsWindowVisible(g_float) && GetWindowRect(g_float, &now) && now.left == r.left && now.top == r.top &&
+        now.right - now.left == g_floatSize.cx && now.bottom - now.top == g_floatSize.cy)
+        return;  // already there (Reposition runs often)
+    SetWindowPos(g_float, HWND_TOPMOST, r.left, r.top, g_floatSize.cx, g_floatSize.cy, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+
+void DestroyFloat() {
+    if (g_float && IsWindow(g_float)) DestroyWindow(g_float);
+    g_float = nullptr;
+    g_floatSize = {};
+    g_floatRects.clear();
+    g_floatHover = false;
+}
+
+// Floating on or off (saved). On: the taskbar strips go away and the floating one shows; off: the reverse.
+void SetFloatMode(bool on) {
+    LoadFloat();
+    if (on == g_floatMode) return;
+    g_floatMode = on;
+    DWORD d = on ? 1 : 0;
+    RegSetKeyValueW(HKEY_CURRENT_USER, kSettingsKey, L"WidgetFloat", REG_DWORD, &d, sizeof(d));
+    if (on) {
+        for (auto& m : g_mirrors) DestroyMirror(m);
+        g_mirrors.clear();
+        SetMeasureMirrors(false);
+        SetPrimaryHidden(true);
+    } else {
+        DestroyFloat();
+        SetPrimaryHidden(false);
+    }
+}
+
 void PaintAll() {
     Paint();
     for (auto& m : g_mirrors) PaintMirror(m);
+    PaintFloat();
 }
 
 // ---- hover card ----------------------------------------------------------------------------------
@@ -1978,16 +1324,16 @@ void PaintAll() {
 HWND g_card;
 int g_cardItem = -1;   // device shown in the card; -1 = hidden, kCardMessage = the "no devices" text
 HWND g_cardStrip;      // strip the card was opened from (primary or a mirror)
-int g_hoverItem = -1;  // device under the mouse
 constexpr int kCardMessage = -2;
 constexpr UINT_PTR kCardTimer = 1;
 constexpr UINT_PTR kFinderTimer = 3;  // MyFinder: follow the bar every 125 ms
-constexpr UINT_PTR kChargeTimer = 2;  // repaints the charging fill animation every 100 ms
+constexpr UINT_PTR kMotionTimer = 2;  // the charging glyph, and the scenes of the Pixel and Christmas styles
 constexpr UINT kCardDelayMs = 400;
 const wchar_t* kCardClass = L"WirelessBatteryCard";
 
 const std::vector<RECT>* RectsOf(HWND strip) {
     if (strip == g_wnd) return &g_itemRects;
+    if (strip && strip == g_float) return &g_floatRects;
     for (auto& m : g_mirrors)
         if (m.wnd == strip) return &m.itemRects;
     return nullptr;
@@ -2002,66 +1348,13 @@ int ItemAt(HWND strip, POINT p) {
     return -1;
 }
 
-// A line of text at its full cell height (RenderMask crops to the ink), so lines line up on a baseline.
-Mask RenderLine(const std::wstring& s, HFONT font) {
-    Mask m;
-    HDC dc = CreateCompatibleDC(nullptr);
-    HGDIOBJ of = SelectObject(dc, font);
-    SIZE sz{};
-    GetTextExtentPoint32W(dc, s.c_str(), (int)s.size(), &sz);
-    if (sz.cx > 0 && sz.cy > 0) {
-        int W = sz.cx + 2, H = sz.cy;
-        BITMAPINFO bi{};
-        bi.bmiHeader = { sizeof(BITMAPINFOHEADER), W, -H, 1, 32, BI_RGB };
-        void* bits = nullptr;
-        HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
-        HGDIOBJ ob = SelectObject(dc, bmp);
-        memset(bits, 0, (size_t)W * H * 4);
-        SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, RGB(255, 255, 255));
-        TextOutW(dc, 0, 0, s.c_str(), (int)s.size());
-        GdiFlush();
-        auto* p = static_cast<DWORD*>(bits);
-        m.w = W;
-        m.h = H;
-        m.a.resize((size_t)W * H);
-        for (int i = 0; i < W * H; i++) m.a[i] = (BYTE)(((p[i] & 0xFF) + ((p[i] >> 8) & 0xFF) + ((p[i] >> 16) & 0xFF)) / 3);
-        SelectObject(dc, ob);
-        DeleteObject(bmp);
-    }
-    SelectObject(dc, of);
-    DeleteDC(dc);
-    return m;
-}
-
-// Shortens `s` with an ellipsis until it fits in `maxW` pixels.
-std::wstring Fit(std::wstring s, HFONT font, int maxW) {
-    HDC dc = CreateCompatibleDC(nullptr);
-    HGDIOBJ of = SelectObject(dc, font);
-    auto width = [&](const std::wstring& t) { SIZE z{}; GetTextExtentPoint32W(dc, t.c_str(), (int)t.size(), &z); return (int)z.cx; };
-    if (width(s) > maxW) {
-        while (s.size() > 1 && width(s + L"…") > maxW) s.pop_back();
-        s += L"…";
-    }
-    SelectObject(dc, of);
-    DeleteDC(dc);
-    return s;
-}
-
-// Rounded rectangle with anti-aliased corners.
-void FillRound(Canvas& cv, int x0, int y0, int w, int h, int r, Rgb c, int alpha) {
-    for (int y = y0; y < y0 + h; y++)
-        for (int x = x0; x < x0 + w; x++) {
-            double dx = x < x0 + r ? x0 + r - (x + 0.5) : (x >= x0 + w - r ? (x + 0.5) - (x0 + w - r) : 0);
-            double dy = y < y0 + r ? y0 + r - (y + 0.5) : (y >= y0 + h - r ? (y + 0.5) - (y0 + h - r) : 0);
-            double cover = (dx > 0 && dy > 0) ? std::min(1.0, std::max(0.0, r - std::sqrt(dx * dx + dy * dy) + 0.5)) : 1.0;
-            if (cover > 0) cv.Blend(x, y, c, (int)(alpha * cover));
-        }
-}
+void UpdateMotion();
 
 void HideCard() {
+    if (g_cardItem == -1) return;
     g_cardItem = -1;
     if (g_card) ShowWindow(g_card, SW_HIDE);
+    UpdateMotion();
 }
 
 void ShowCard(HWND strip, int item) {
@@ -2084,201 +1377,12 @@ void ShowCard(HWND strip, int item) {
                                  WS_POPUP, 0, 0, 1, 1, g_notify, nullptr, g_inst, nullptr);
         if (!g_card) return;
     }
-    HWND bar = strip == g_wnd ? g_taskbar : GetParent(strip);
+    HWND bar = strip == g_float ? g_float : GetParent(strip);  // floating: the card goes above or below the strip itself
     g_dpiBar = bar;  // Px() at the DPI of the monitor the strip is on
 
-    // With the accent colour shown on the taskbar the card takes that colour, like the notification area's
-    // flyouts; its text and marks are then light or dark by how bright the accent is.
-    Rgb accentBg;
-    const bool accented = TaskbarAccent(accentBg);
-    const bool light = accented ? IsBright(accentBg) : g_light;
-    Rgb fg = light ? Rgb{ 27, 27, 27 } : Rgb{ 242, 242, 242 };
-    Rgb bg = accented ? accentBg : light ? Rgb{ 249, 249, 249 } : Rgb{ 44, 44, 44 };
-    Rgb border = accented ? Mix(accentBg, fg, 22) : light ? Rgb{ 222, 222, 222 } : Rgb{ 66, 66, 66 };
-    Rgb sub = accented ? Mix(fg, accentBg, 30) : light ? Rgb{ 96, 96, 96 } : Rgb{ 170, 170, 170 };
-    Rgb track = light ? Rgb{ 0, 0, 0 } : Rgb{ 255, 255, 255 };
-    Rgb red = light ? Rgb{ 196, 30, 40 } : Rgb{ 255, 90, 90 };
-    Rgb charge = light ? Rgb{ 0, 120, 212 } : Rgb{ 96, 205, 255 };
-    Rgb green = light ? Rgb{ 16, 124, 16 } : Rgb{ 108, 203, 95 };
-    HFONT icons = MakeFont(Px(18), FW_NORMAL, L"Segoe Fluent Icons", L"Segoe MDL2 Assets");
-    HFONT title = MakeFont(Px(14), FW_SEMIBOLD, L"Segoe UI Variable Text", L"Segoe UI");
-    HFONT big = MakeFont(Px(28), FW_SEMIBOLD, L"Segoe UI Variable Display", L"Segoe UI");
-    HFONT body = MakeFont(Px(12), FW_NORMAL, L"Segoe UI Variable Text", L"Segoe UI");
-
-    const int pad = Px(16), minW = Px(240), maxW = Px(380), textMax = maxW - 2 * pad;
-    struct Line { Mask m; Rgb c; int x, y; };
-    std::vector<Line> lines;
-    Mask glyph;
-    int W = minW, y = pad, barY = -1, pct = -1, chartY = -1, chartNow = -1, axisY = 0;
-    double forecastHours = -1;
-    std::vector<std::pair<long long, int>> chart;
-    Mask axisLeft, axisNow, axisEnd;
-    Rgb barColor = fg;
-    Rgb chartColor = fg;  // the 24-hour chart: the brand color when there is one, else the bar's
-    if (message) {
-        size_t start = 0;
-        while (start <= g_tipText.size()) {
-            size_t end = g_tipText.find(L'\n', start);
-            std::wstring t = g_tipText.substr(start, end == std::wstring::npos ? std::wstring::npos : end - start);
-            Mask m = RenderLine(Fit(t, body, textMax), body);
-            W = std::max(W, m.w + 2 * pad);
-            lines.push_back({ std::move(m), fg, pad, y });
-            y += lines.back().m.h + Px(2);
-            if (end == std::wstring::npos) break;
-            start = end + 1;
-        }
-        y += pad - Px(2);
-    } else {
-        const WidgetItem& it = g_items[item];
-        // icon + name
-        glyph = RenderMask(std::wstring(1, ItemGlyph(it)), icons, false);
-        int nameX = pad + glyph.w + Px(10);
-        Mask name = RenderLine(Fit(it.name, title, maxW - pad - nameX), title);
-        int rowH = std::max(glyph.h, name.h);
-        W = std::max(W, nameX + name.w + pad);
-        int nameY = y + (rowH - name.h) / 2;
-        lines.push_back({ std::move(name), fg, nameX, nameY });
-        int glyphY = y + (rowH - glyph.h) / 2;
-        y += rowH + Px(8);
-        // big level, with the state next to it
-        std::wstring level = !it.text.empty() ? it.text : it.percent >= 0 ? std::to_wstring(it.percent) + L"%" : L"?";
-        Mask lv = RenderLine(level, big);
-        int lvY = y;
-        W = std::max(W, lv.w + 2 * pad);
-        // The card follows the strip's dimming choice for a retained percentage.
-        // Keep the name, explanatory text and recorded chart at their usual contrast.
-        const bool dimReading = it.dim && it.percent >= 0;
-        Rgb levelColor = dimReading ? MutedLevelColor(bg, sub) : it.low || it.alert ? red : fg;
-        lines.push_back({ std::move(lv), levelColor, pad, lvY });
-        y += lines.back().m.h + Px(4);
-        // level bar
-        pct = it.percent;
-        barColor = it.low ? red : it.charging ? charge : it.full ? green
-                 : it.accent != Accent::None ? Rgb{ AccentColor(it.accent, light).r, AccentColor(it.accent, light).g, AccentColor(it.accent, light).b }
-                 : green;
-        chartColor = it.accent != Accent::None
-                   ? Rgb{ AccentColor(it.accent, g_light).r, AccentColor(it.accent, g_light).g, AccentColor(it.accent, g_light).b }
-                   : barColor;
-        if (dimReading) barColor = levelColor;
-        barY = y;
-        y += Px(6) + Px(12);
-        // status and extra lines
-        std::vector<std::wstring> rest;
-        if (!it.status.empty()) rest.push_back(it.status);
-        rest.insert(rest.end(), it.info.begin(), it.info.end());
-        for (const auto& t : rest) {
-            Mask m = RenderLine(Fit(t, body, textMax), body);
-            W = std::max(W, m.w + 2 * pad);
-            lines.push_back({ std::move(m), sub, pad, y });
-            y += lines.back().m.h + Px(2);
-        }
-        // chart: the recorded levels of the last 24 hours, then the forecast down to empty (dashed)
-        forecastHours = it.percent > 0 ? it.hoursLeft : -1;
-        if (g_chartOn && it.percent >= 0 && (!it.trend.empty() || forecastHours > 0)) {
-            y += Px(8);
-            Mask cap = RenderLine(T(forecastHours > 0 ? L"Last 24 hours and forecast" : L"Last 24 hours"), body);
-            lines.push_back({ std::move(cap), sub, pad, y });
-            y += lines.back().m.h + Px(6);
-            chartY = y;
-            chart = it.trend;
-            chartNow = it.percent;
-            y += Px(56) + Px(4);
-            axisLeft = RenderLine(T(L"24h ago"), body);
-            axisNow = RenderLine(T(L"Now"), body);
-            if (forecastHours > 0) axisEnd = RenderLine(it.hoursLeftText, body);
-            axisY = y;
-            y += axisLeft.h;
-        }
-        y += pad - Px(2);
-        // the icon goes first, drawn in the device's colour like the strip
-        Rgb glyphColor = dimReading ? levelColor : it.accent != Accent::None
-                       ? Rgb{ AccentColor(it.accent, light).r, AccentColor(it.accent, light).g, AccentColor(it.accent, light).b }
-                       : fg;
-        lines.insert(lines.begin(), Line{ std::move(glyph), glyphColor, pad, glyphY });
-    }
-    W = std::min(W, maxW);
-    int H = y;
-    DeleteObject(icons);
-    DeleteObject(title);
-    DeleteObject(big);
-    DeleteObject(body);
-
-    Canvas cv(W, H);
-    int radius = Px(8);
-    FillRound(cv, 0, 0, W, H, radius, border, 255);
-    FillRound(cv, 1, 1, W - 2, H - 2, std::max(1, radius - 1), bg, 255);
-    if (barY >= 0) {
-        int bw = W - 2 * pad, bh = Px(6);
-        FillRound(cv, pad, barY, bw, bh, bh / 2, track, light ? 28 : 40);
-        if (pct > 0) FillRound(cv, pad, barY, std::max(bh, bw * std::min(pct, 100) / 100), bh, bh / 2, barColor, 255);
-    }
-    if (chartY >= 0) {
-        // Time runs left to right: the last 24 hours, "now", then (when there is an estimate) the forecast down
-        // to 0%. The past takes 45% of the width when a forecast is shown, so "now" never gets squeezed.
-        const int cx = pad, cw = W - 2 * pad, ch = Px(56);
-        const double past = 24.0 * 3600.0, maxFuture = 90.0 * 24 * 3600.0;  // the forecast side has its own width
-        const double future = forecastHours > 0 ? std::min(forecastHours * 3600.0, maxFuture) : 0;
-        const double pastW = future > 0 ? (cw - 1) * 0.45 : (cw - 1);
-        auto X = [&](double t) {  // t: seconds from now (negative = past)
-            return t <= 0 ? cx + (1.0 + std::max(t, -past) / past) * pastW : cx + pastW + std::min(t, future) / future * ((cw - 1) - pastW);
-        };
-        auto Y = [&](double p) { return chartY + (100.0 - std::max(0.0, std::min(p, 100.0))) / 100.0 * (ch - 1); };
-        for (int yy : { chartY, chartY + ch / 2, chartY + ch - 1 })  // faint 100% / 50% / 0% guides
-            for (int xx = cx; xx < cx + cw; xx++) cv.Blend(xx, yy, track, light ? 18 : 24);
-        const int nowX = (int)std::lround(X(0));
-        for (int yy = chartY; yy < chartY + ch; yy += 3) cv.Blend(nowX, yy, track, light ? 50 : 70);  // "now"
-        auto dot = [&](double fx, double fy, int alpha) {  // anti-aliased point, for 2 px lines
-            int x0 = (int)std::floor(fx), y0 = (int)std::floor(fy);
-            double ax = fx - x0, ay = fy - y0;
-            cv.Blend(x0, y0, chartColor, (int)(alpha * (1 - ax) * (1 - ay)));
-            cv.Blend(x0 + 1, y0, chartColor, (int)(alpha * ax * (1 - ay)));
-            cv.Blend(x0, y0 + 1, chartColor, (int)(alpha * (1 - ax) * ay));
-            cv.Blend(x0 + 1, y0 + 1, chartColor, (int)(alpha * ax * ay));
-        };
-        auto line = [&](double x1, double y1, double x2, double y2, int alpha, bool dashed, bool area) {
-            if (area)
-                for (int xx = (int)std::ceil(x1); xx <= (int)std::floor(x2); xx++) {
-                    double k = x2 > x1 ? (xx - x1) / (x2 - x1) : 0;
-                    for (int yy = (int)std::ceil(y1 + (y2 - y1) * k); yy < chartY + ch; yy++) cv.Blend(xx, yy, chartColor, light ? 30 : 40);
-                }
-            double len = std::max(1.0, std::hypot(x2 - x1, y2 - y1));
-            for (double s = 0; s <= len; s += 0.25) {
-                if (dashed && std::fmod(s, (double)Px(7)) > Px(4)) continue;
-                double fx = x1 + (x2 - x1) * s / len, fy = y1 + (y2 - y1) * s / len;
-                dot(fx, fy - 0.5, alpha);
-                dot(fx, fy + 0.5, alpha);
-            }
-        };
-        auto disc = [&](double fx, double fy, int r, int alpha) {
-            for (int yy = -r; yy <= r; yy++)
-                for (int xx = -r; xx <= r; xx++)
-                    if (xx * xx + yy * yy <= r * r + 1) cv.Blend((int)std::lround(fx) + xx, (int)std::lround(fy) + yy, chartColor, alpha);
-        };
-        // the past: recorded readings joined when less than 12 hours apart (a mouse asleep overnight is not a gap), up to now
-        std::vector<std::pair<double, double>> pts;
-        for (const auto& c : chart) pts.push_back({ (double)c.first, (double)c.second });
-        pts.push_back({ 0.0, (double)chartNow });
-        for (size_t i = 0; i + 1 < pts.size(); i++) {
-            if (pts[i + 1].first - pts[i].first > 12 * 3600) { disc(X(pts[i].first), Y(pts[i].second), 1, 200); continue; }
-            line(X(pts[i].first), Y(pts[i].second), X(pts[i + 1].first), Y(pts[i + 1].second), 110, false, false);
-        }
-        // the forecast: a dashed line from now down to empty
-        if (future > 0) {
-            double endPct = chartNow * (1.0 - future / (forecastHours * 3600.0));
-            line(X(0), Y(chartNow), X(future), Y(endPct), 90, true, false);
-            disc(X(future), Y(endPct), Px(2), 140);
-        }
-        disc(X(0), Y(chartNow), Px(2) + 1, 255);  // the current level
-        // axis labels: "24h ago" at the left, "Now" under the marker, the time to empty at the right
-        lines.push_back({ std::move(axisLeft), sub, cx, axisY });
-        int nowLabelX = std::max(cx, std::min(nowX - axisNow.w / 2, cx + cw - axisNow.w));
-        if (future > 0) nowLabelX = std::max(nowLabelX, cx + lines.back().m.w + Px(6));
-        int endX = cx + cw - axisEnd.w;
-        if (future > 0 && axisEnd.w > 0) nowLabelX = std::min(nowLabelX, endX - axisNow.w - Px(6));
-        if (future > 0 || nowX > cx + lines.back().m.w + Px(6)) lines.push_back({ std::move(axisNow), sub, nowLabelX, axisY });
-        if (future > 0 && axisEnd.w > 0) lines.push_back({ std::move(axisEnd), fg, endX, axisY });
-    }
-    for (const auto& l : lines) cv.Draw(l.m, l.x, l.y, l.c, 255);
+    RECT body{};
+    auto cv = strip_view::Card(message ? nullptr : &g_items[item], g_tipText, g_chartOn, LookOf(nullptr, false), body);
+    const int W = body.right - body.left, H = body.bottom - body.top;
 
     // Above the device (below it for a top taskbar, beside it for a left / right one), kept on its monitor.
     RECT ir{};
@@ -2303,29 +1407,22 @@ void ShowCard(HWND strip, int item) {
     top = std::max((int)mon.top + gap, std::min(top, (int)mon.bottom - gap - H));
     g_dpiBar = nullptr;
 
-    HDC screen = GetDC(nullptr);
-    HDC mem = CreateCompatibleDC(screen);
-    BITMAPINFO bi{};
-    bi.bmiHeader = { sizeof(BITMAPINFOHEADER), W, -H, 1, 32, BI_RGB };
-    void* bits = nullptr;
-    HBITMAP bmp = CreateDIBSection(mem, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
-    memcpy(bits, cv.px.data(), (size_t)W * H * 4);
-    HGDIOBJ ob = SelectObject(mem, bmp);
-    SIZE sz{ W, H };
-    POINT src{ 0, 0 }, dst{ x, top };
-    BLENDFUNCTION bf{ AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
-    UpdateLayeredWindow(g_card, screen, &dst, &sz, mem, &src, 0, &bf, ULW_ALPHA);
-    SelectObject(mem, ob);
-    DeleteObject(bmp);
-    DeleteDC(mem);
-    ReleaseDC(nullptr, screen);
+    const POINT at{ x - body.left, top - body.top };
+    Update(g_card, *cv, &at);
     SetWindowPos(g_card, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     g_cardItem = item;
     g_cardStrip = strip;
+    UpdateMotion();
 }
 
 // Hover highlight for the strip under the mouse: the primary one or a mirror.
 void SetHover(HWND h, bool on) {
+    if (h && h == g_float) {
+        if (g_floatHover == on) return;
+        g_floatHover = on;
+        PaintFloat();
+        return;
+    }
     if (h == g_wnd) {
         if (g_hover == on) return;
         g_hover = on;
@@ -2343,9 +1440,54 @@ void SetHover(HWND h, bool on) {
         }
 }
 
-// The taskbar a strip sits on (the main one or a mirror's); null for anything else.
+void RepaintOne(HWND h) {
+    if (h == g_wnd) PaintStrip(g_wnd, g_taskbar, g_hover, g_size, g_itemRects);
+    else if (h && h == g_float) PaintFloat();
+    else
+        for (auto& m : g_mirrors)
+            if (m.wnd == h) {
+                g_dpiBar = m.bar;
+                PaintStrip(m.wnd, m.bar, m.hover, m.size, m.itemRects);
+                g_dpiBar = nullptr;
+            }
+}
+
+// Runs the motion timer only as fast as something shown needs, and not at all when nothing moves.
+unsigned g_motion;
+ULONGLONG g_moved, g_quietCheck;
+bool g_quiet;
+void UpdateMotion() {
+    if (!g_wnd) return;
+    strip_view::Look look = LookOf(nullptr, g_hoverItem >= 0);
+    const unsigned ms = strip_view::Next(g_items, look, g_cardItem != -1);
+    if (ms == g_motion) return;
+    if (!g_motion) g_moved = GetTickCount64();
+    g_motion = ms;
+    if (ms) SetTimer(g_wnd, kMotionTimer, ms, nullptr);
+    else KillTimer(g_wnd, kMotionTimer);
+}
+void Animate() {
+    const ULONGLONG now = GetTickCount64();
+    const unsigned step = (unsigned)std::min<ULONGLONG>(250, now - g_moved);
+    g_moved = now;
+    if (now - g_quietCheck > 2000) {  // a full-screen game or a locked PC: nobody looks, so nothing is drawn
+        g_quietCheck = now;
+        QUERY_USER_NOTIFICATION_STATE q = QUNS_ACCEPTS_NOTIFICATIONS;
+        g_quiet = SUCCEEDED(SHQueryUserNotificationState(&q)) && (q == QUNS_NOT_PRESENT || q == QUNS_RUNNING_D3D_FULL_SCREEN || q == QUNS_BUSY);
+    }
+    if (g_quiet || g_dragging) return;
+    strip_view::Step(step);
+    if (g_floatMode) RepaintOne(g_float);
+    else {
+        if (!g_primaryHidden) RepaintOne(g_wnd);
+        for (auto& m : g_mirrors) RepaintOne(m.wnd);
+    }
+    if (g_cardItem != -1 && g_cardStrip && IsWindow(g_cardStrip) && g_look != kui::kClassic) ShowCard(g_cardStrip, g_cardItem);
+}
+
+// The taskbar a strip sits on (the main one or a mirror's, the main one for the floating strip); null otherwise.
 HWND StripBar(HWND h) {
-    if (h == g_wnd) return g_taskbar;
+    if (h == g_wnd || (h && h == g_float)) return g_taskbar;  // floating: sized like the main taskbar's strip
     for (const auto& m : g_mirrors)
         if (m.wnd == h) return m.bar;
     return nullptr;
@@ -2388,10 +1530,15 @@ void BeginDrag(HWND h) {
     GetCursorPos(&c);
     g_grabDx = c.x - r.left;
     g_grabDy = c.y - r.top;
-    g_dragBar = StripBar(h);
+    g_dragBar = g_overBar = StripBar(h);
     g_dragVertical = GetWindowRect(g_dragBar, &br) && IsVertical(br);
     g_dragLen = g_dragVertical ? r.bottom - r.top : r.right - r.left;
     g_grabFrac = g_dragLen > 0 ? (double)(g_dragVertical ? g_grabDy : g_grabDx) / g_dragLen : 0.5;
+    g_dragFloat = h == g_float;
+    if (g_dragFloat) {  // the floating strip moves itself
+        SetCursor(LoadCursorW(nullptr, MAKEINTRESOURCEW(32646)));  // IDC_SIZEALL
+        return;
+    }
     // The copy that follows the mouse: a click-through topmost popup with the strip's picture on a plate, so it
     // reads over the desktop too.
     static bool registered = false;
@@ -2420,17 +1567,81 @@ void BeginDrag(HWND h) {
     SetCursor(LoadCursorW(nullptr, MAKEINTRESOURCEW(32646)));  // IDC_SIZEALL
 }
 
-void DragTo(POINT c) {
-    if (g_ghost) SetWindowPos(g_ghost, HWND_TOPMOST, c.x - g_grabDx, c.y - g_grabDy, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+// Keeps `c` on the taskbar under it, or on the last one it was over: the strip lives only on taskbars, so neither
+// its copy nor its drop leaves them. False when there is no taskbar to hold it on.
+bool HoldOnTaskbar(POINT& c) {
+    if (HWND bar = TaskbarAt(c)) g_overBar = bar;
+    RECT br{};
+    if (!g_overBar || !IsWindow(g_overBar) || !GetWindowRect(g_overBar, &br)) return false;
+    c.x = std::clamp(c.x, br.left, br.right - 1);
+    c.y = std::clamp(c.y, br.top, br.bottom - 1);
+    return true;
 }
 
-// Ends a drag. `commit`: the button was let go (over no taskbar nothing changes); otherwise the capture was taken
-// away and the strip stays where it was.
+bool CtrlDown() { return (GetKeyState(VK_CONTROL) & 0x8000) != 0; }
+
+// The floating strip follows the mouse, kept inside the work area of the monitor under it. A taskbar strip's copy
+// slides along the taskbar it is over (or was last over), kept inside it; with Ctrl held it follows the mouse
+// anywhere, to be let go on the desktop.
+void DragTo(POINT c) {
+    if (g_dragFloat) {
+        RECT r{};
+        GetWindowRect(g_float, &r);
+        const int w = r.right - r.left, h = r.bottom - r.top;
+        strip_place::Rect work = WorkArea(MonitorFromPoint(c, MONITOR_DEFAULTTONEAREST));
+        int x = std::clamp((int)(c.x - g_grabDx), work.left, std::max(work.left, work.right - w));
+        int y = std::clamp((int)(c.y - g_grabDy), work.top, std::max(work.top, work.bottom - h));
+        SetWindowPos(g_float, HWND_TOPMOST, x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+        return;
+    }
+    if (g_ghost && CtrlDown()) {
+        SetWindowPos(g_ghost, HWND_TOPMOST, c.x - g_grabDx, c.y - g_grabDy, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+        return;
+    }
+    if (!g_ghost || !HoldOnTaskbar(c)) return;
+    RECT br{}, gr{};
+    GetWindowRect(g_overBar, &br);
+    GetWindowRect(g_ghost, &gr);
+    const int w = gr.right - gr.left, h = gr.bottom - gr.top;
+    int x = c.x - g_grabDx, y = c.y - g_grabDy;
+    if (IsVertical(br)) {
+        x = br.left + (br.right - br.left - w) / 2;
+        y = std::clamp(y, (int)br.top, std::max((int)br.top, (int)br.bottom - h));
+    } else {
+        x = std::clamp(x, (int)br.left, std::max((int)br.left, (int)br.right - w));
+        y = br.top + (br.bottom - br.top - h) / 2;
+    }
+    SetWindowPos(g_ghost, HWND_TOPMOST, x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+// Ends a drag. `commit`: the button was let go; otherwise the capture was taken away and the strip stays where it
+// was. A taskbar strip let go off the taskbars goes onto the last one it was over, or with Ctrl held floats there;
+// the floating strip stays where it was let go, or docks on the taskbar it was let go over.
 void Drop(bool commit) {
     g_dragging = false;
+    RECT ghostRect{};
+    const bool haveGhost = g_ghost && GetWindowRect(g_ghost, &ghostRect);
     DestroyGhost();
     POINT c{};
-    HWND target = commit && GetCursorPos(&c) ? TaskbarAt(c) : nullptr;
+    const bool got = commit && GetCursorPos(&c);
+    HWND over = got ? TaskbarAt(c) : nullptr;
+    if (g_dragFloat) {
+        g_dragFloat = false;
+        RECT r{};
+        if (!over) {
+            if (got && GetWindowRect(g_float, &r)) SaveFloatPos(r);
+            g_dragBar = nullptr;
+            return;
+        }
+        SetFloatMode(false);  // onto a taskbar: docked again, where it was let go
+    } else if (got && !over && haveGhost && CtrlDown()) {
+        SaveFloatPos(ghostRect);
+        SetFloatMode(true);
+        g_dragBar = nullptr;
+        widget::Reposition();
+        return;
+    }
+    HWND target = over ? over : (got && HoldOnTaskbar(c) ? g_overBar : nullptr);
     if (target) {
         RECT br{};
         GetWindowRect(target, &br);
@@ -2505,11 +1716,13 @@ LRESULT CALLBACK WidgetProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             }
             TRACKMOUSEEVENT t{ sizeof(t), TME_LEAVE, h, 0 };
             TrackMouseEvent(&t);
-            SetHover(h, true);
             POINT p{ (short)LOWORD(lp), (short)HIWORD(lp) };
             int k = ItemAt(h, p);
+            SetHover(h, true);
             if (k != g_hoverItem || h != g_cardStrip) {
                 g_hoverItem = k;
+                RepaintOne(h);
+                UpdateMotion();
                 if (g_cardItem != -1 && k != -1) {
                     ShowCard(h, k);  // already open: follow the mouse to the next device right away
                 } else {
@@ -2524,17 +1737,17 @@ LRESULT CALLBACK WidgetProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             if (wp == kCardTimer) {
                 KillTimer(h, kCardTimer);
                 if (g_hoverItem != -1) ShowCard(h, g_hoverItem);
-            } else if (wp == kChargeTimer) {
-                PaintAll();
-                widget::Reposition();
+            } else if (wp == kMotionTimer) {
+                Animate();
             } else if (wp == kFinderTimer) {
                 widget::Reposition();
             }
             return 0;
         case WM_MOUSELEAVE:
-            SetHover(h, false);
-            KillTimer(h, kCardTimer);
             g_hoverItem = -1;
+            SetHover(h, false);
+            UpdateMotion();
+            KillTimer(h, kCardTimer);
             HideCard();
             return 0;
         case WM_LBUTTONUP:
@@ -2550,7 +1763,10 @@ LRESULT CALLBACK WidgetProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 WPARAM id = 0;
                 if (msg == WM_LBUTTONUP) {
                     int k = ItemAt(h, POINT{ (short)LOWORD(lp), (short)HIWORD(lp) });
-                    if (k >= 0 && k < (int)g_items.size()) id = g_items[k].clickId ? (WPARAM)g_items[k].clickId : (WPARAM)k + 1;
+                    if (k >= 0 && k < (int)g_items.size()) {
+                        id = g_items[k].clickId ? (WPARAM)g_items[k].clickId : (WPARAM)(k + 1);
+                        strip_view::Splash(g_items[k]);
+                    }
                 }
                 PostMessageW(g_notify, g_clickMsg, id, 0);
             }
@@ -2665,7 +1881,8 @@ bool Create(HINSTANCE inst, HWND notifyWnd, UINT clickMsg, UINT hoverMsg, bool l
     g_vertical = tb.bottom - tb.top > tb.right - tb.left;  // left / right taskbar: devices stacked in a column
     // Windows 11's taskbar is a XAML island; on Windows 10 the task buttons live in ReBarWindow32
     // and have to be narrowed so they never slide under the widget.
-    g_rebar = g_myFinder || FindWindowExW(g_taskbar, nullptr, L"Windows.UI.Composition.DesktopWindowContentBridge", nullptr)
+    g_beforeXaml = !g_myFinder && !FindWindowExW(g_taskbar, nullptr, kXamlBridge, nullptr);
+    g_rebar = !g_beforeXaml
                   ? nullptr
                   : FindWindowExW(g_taskbar, nullptr, L"ReBarWindow32", nullptr);
     g_notify = notifyWnd;
@@ -2734,6 +1951,7 @@ void Destroy() {
     for (auto& m : g_mirrors) DestroyMirror(m);
     g_mirrors.clear();
     SetMeasureMirrors(false);
+    DestroyFloat();
     g_primaryHidden = false;  // the next Create() decides again
     if (g_wbWake) WatchWidgetsButton(nullptr);
     if (g_card) { DestroyWindow(g_card); g_card = nullptr; }
@@ -2742,6 +1960,7 @@ void Destroy() {
     g_composition.Reset();
     g_compositionReady = false;
     if (g_wnd) { DestroyWindow(g_wnd); g_wnd = nullptr; }
+    g_motion = 0;  // its timer went with the window
     g_taskbar = nullptr;
     g_hover = false;
     g_painted = false;
@@ -2751,6 +1970,8 @@ void Destroy() {
 
 bool Alive() {
     if (!(g_wnd && IsWindow(g_wnd) && g_taskbar && IsWindow(g_taskbar) && (!g_myFinder || g_compositionReady))) return false;
+    // Attached at sign-in before Windows 11 had put its XAML content on the taskbar: attach again, on top of it.
+    if (g_beforeXaml && FindWindowExW(g_taskbar, nullptr, kXamlBridge, nullptr)) return false;
     if (g_myFinder) {
         if (!IsValidFinderBar(g_taskbar)) {
             HWND better = FindMyFinderBar();
@@ -2772,18 +1993,24 @@ bool Alive() {
     return now - hiddenSince < 2000;
 }
 
-// The 100 ms repaint runs only while the animation is on and something is charging.
-void UpdateChargeTimer() {
-    if (!g_wnd) return;
-    bool any = false;
-    for (const auto& it : g_items) any |= it.charging && !it.full;
-    if (g_animateCharging && any) SetTimer(g_wnd, kChargeTimer, 100, nullptr);
-    else KillTimer(g_wnd, kChargeTimer);
+void Redraw() {
+    PaintAll();
+    if (g_cardItem != -1 && g_cardStrip && IsWindow(g_cardStrip)) ShowCard(g_cardStrip, g_cardItem);
+}
+
+void SetLook(int style) {
+    if (style == g_look) return;
+    g_look = style;
+    strip_view::Forget();
+    UpdateMotion();
+    PaintAll();
+    if (g_wnd) Reposition();
+    if (g_cardItem != -1 && g_cardStrip && IsWindow(g_cardStrip)) ShowCard(g_cardStrip, g_cardItem);
 }
 
 void SetAnimateCharging(bool on) {
     g_animateCharging = on;
-    UpdateChargeTimer();
+    UpdateMotion();
     PaintAll();
     if (g_wnd) Reposition();
 }
@@ -2794,10 +2021,11 @@ void SetItems(const std::vector<WidgetItem>& items, const std::wstring& tooltip)
         g_tipText = tooltip;
         if (g_wnd) SetSummary(g_wnd);
         for (const auto& m : g_mirrors) SetSummary(m.wnd);
+        if (g_float) SetSummary(g_float);
     }
     PaintAll();
     Reposition();
-    UpdateChargeTimer();
+    UpdateMotion();
     if (g_cardItem != -1 && g_cardStrip && IsWindow(g_cardStrip)) {  // keep an open card up to date
         if (g_cardItem == kCardMessage ? g_items.empty() : g_cardItem < (int)g_items.size()) ShowCard(g_cardStrip, g_cardItem);
         else HideCard();
@@ -2861,6 +2089,13 @@ void SetStyle(Style style) {
 
 void SetShowPercentSign(bool on) {
     g_showPercentSign = on;
+    PaintAll();
+    if (g_wnd) Reposition();
+}
+
+void SetSmall(bool on) {
+    if (on == g_small) return;
+    g_small = on;
     PaintAll();
     if (g_wnd) Reposition();
 }
@@ -3028,6 +2263,12 @@ int TaskbarCount() { return 1 + (int)SecondaryTaskbars().size(); }
 bool Reposition() {
     if (!Alive()) return false;
     if (g_dragging) return true;  // the mouse places the strip until the drop
+    LoadFloat();
+    if (g_floatMode && !g_myFinder) {  // floating: only the desktop popup shows
+        SetPrimaryHidden(true);
+        PlaceFloat();
+        return true;
+    }
     SyncMirrors();
     if (g_primaryHidden) return true;  // only another monitor's taskbar shows the strip
     if (g_myFinder) {
@@ -3379,6 +2620,10 @@ bool ReadBar(HWND bar, strip_place::Taskbar& out, bool withStrips) {
 bool ReadTaskbar(HWND bar, strip_place::Taskbar& out) { return ReadBar(bar, out, true); }
 
 void ClearDraggedSpot() {
+    if (g_floatMode) {  // a placement from the menu puts a floating strip back on the taskbar
+        SetFloatMode(false);
+        Reposition();
+    }
     if (LoadAlong() < 0) return;
     SaveAlong(-1);
     g_lastW = -1;

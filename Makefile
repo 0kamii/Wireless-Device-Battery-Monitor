@@ -27,7 +27,7 @@ build/languages.txt: $(wildcard lang/*.txt)
 	@mkdir -p build
 	@printf '' > $@; for f in $^; do printf '@file %s\n' "$$(basename $$f .txt)" >> $@; cat "$$f" >> $@; printf '\n' >> $@; done
 
-build/app_res.o: res/app.rc res/app.manifest res/app.ico res/app_light.ico res/flag_ru.bmp res/kris.jpg build/languages.txt build/version.h
+build/app_res.o: res/app.rc res/app.manifest res/app.ico res/app_light.ico res/kris.jpg build/languages.txt build/version.h
 	@mkdir -p build
 	$(WINDRES) -i $< -o $@ --include-dir res --include-dir build
 
@@ -346,6 +346,14 @@ test: test-registered test-update-core test-update-win test-update-signature
 	./build/bloody_driver_test.exe
 	$(CXX) $(CXXFLAGS) tests/akko_keyboard_driver_test.cpp src/drivers/akko_keyboard.cpp -o build/akko_keyboard_driver_test.exe
 	./build/akko_keyboard_driver_test.exe
+	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/game_overlay_test.cpp -o build/game_overlay_test.exe
+	./build/game_overlay_test.exe
+	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/menu_devices_test.cpp -o build/menu_devices_test.exe
+	./build/menu_devices_test.exe
+	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/device_join_test.cpp src/device_prefs.cpp -o build/device_join_test.exe
+	./build/device_join_test.exe
+	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/startup_test.cpp src/startup.cpp -o build/startup_test.exe -ladvapi32
+	./build/startup_test.exe
 
 # Every tests/*_test.cpp must be built here or in tests/CMakeLists.txt, otherwise CI never runs it.
 test-registered:
@@ -363,8 +371,8 @@ test-update-signature: build/version.h
 
 test-update-win: build/version.h build/app_res.o
 	@mkdir -p build
-	$(CXX) -std=c++17 -O2 -Wall tests/update_win_test.cpp src/update_core.cpp src/update_signature.cpp src/i18n.cpp build/app_res.o \
-	    -o build/update_win_test.exe -lwinhttp -lbcrypt -lcomctl32 -lversion -lole32
+	$(CXX) -std=c++17 -O2 -Wall -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 tests/update_win_test.cpp src/update_core.cpp src/update_signature.cpp src/i18n.cpp src/krispy_win.cpp src/krispy_ui.cpp src/pixel_gear.cpp build/app_res.o \
+	    -o build/update_win_test.exe -lwinhttp -lbcrypt -lcomctl32 -lversion -lole32 -loleaut32 -ldwmapi -lgdi32
 	./build/update_win_test.exe
 
 FORCE:

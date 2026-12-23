@@ -95,6 +95,9 @@ const char* IconPath(const char* name) {
         { "micoff", "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0v-5a3 3 0 0 1 3-3zM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M4 4l16 16" },
         { "speaker", "M8.5 2.5h7a2.5 2.5 0 0 1 2.5 2.5v14a2.5 2.5 0 0 1-2.5 2.5h-7a2.5 2.5 0 0 1-2.5-2.5v-14a2.5 2.5 0 0 1 2.5-2.5z"
                      "M8.8 14.5a3.2 3.2 0 1 0 6.4 0a3.2 3.2 0 1 0-6.4 0zM12 7h.01" },
+        { "volume", "M4 9.5h3.5L12 5.5v13l-4.5-4H4zM15.5 9.2a4 4 0 0 1 0 5.6M18.2 6.8a7.6 7.6 0 0 1 0 10.4" },
+        { "volumeoff", "M4 9.5h3.5L12 5.5v13l-4.5-4H4zM16 9.5l5 5M21 9.5l-5 5" },
+        { "touchpad", "M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-14a2 2 0 0 1-2-2v-10a2 2 0 0 1 2-2zM3 14.5h18M12 14.5v4.5" },
         { "device", "M7 5h10a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-10a3 3 0 0 1-3-3v-8a3 3 0 0 1 3-3zM10 10a2 2 0 1 1 2.6 1.9c-.4.2-.6.5-.6 1M12 15.5h.01" },
         { "wifi", "M4 10a12 12 0 0 1 16 0M7 13.5a7.5 7.5 0 0 1 10 0M12 18h.01" },
         { "bt", "M7 8l10 8-5 4V4l5 4L7 16" },
@@ -704,7 +707,7 @@ bool g_windowsIcons;
 struct Symbol { const char* name; wchar_t glyph; };
 const Symbol* SymbolOf(const char* name) {
     static const Symbol all[] = { { "mouse", 0xE962 }, { "keyboard", 0xE765 }, { "headset", 0xE7F6 }, { "buds", 0xE7F6 }, { "gamepad", 0xE7FC },
-                                  { "phone", 0xE8EA }, { "speaker", 0xE7F5 }, { "mic", 0xE720 }, { "micoff", 0xEC54 }, { "bt", 0xE702 }, { "device", 0xE772 } };
+                                  { "phone", 0xE8EA }, { "speaker", 0xE7F5 }, { "mic", 0xE720 }, { "micoff", 0xEC54 }, { "bt", 0xE702 }, { "volume", 0xE767 }, { "volumeoff", 0xE74F }, { "touchpad", 0xEFA5 }, { "device", 0xE772 } };
     if (g_windowsIcons)
         for (const Symbol& s : all)
             if (!std::strcmp(s.name, name)) return &s;

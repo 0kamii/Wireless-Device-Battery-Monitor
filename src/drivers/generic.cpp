@@ -71,6 +71,9 @@ void ApplyFastPair(DeviceStatus& s, const FastPairBattery& b) {
     part(L"L ", b.left, b.leftChg);
     part(L"R ", b.right, b.rightChg);
     part(L"case ", b.box, b.boxChg);
+    if (b.left >= 0) s.batteries.push_back({ L"Left", b.left, b.leftChg, b.left >= 100 && b.leftChg });
+    if (b.right >= 0) s.batteries.push_back({ L"Right", b.right, b.rightChg, b.right >= 100 && b.rightChg });
+    if (b.box >= 0) s.batteries.push_back({ L"Case", b.box, b.boxChg, b.box >= 100 && b.boxChg });
 }
 
 bool IsBatteryUsage(USHORT page, USAGE usage) {

@@ -5,7 +5,6 @@
 1 ICON "app.ico"
 2 ICON "app_light.ico"
 1 24 "app.manifest"
-FLAG_RU BITMAP "flag_ru.bmp"  // Russian flag next to Русский in the Language menu (PR #1754)
 
 // The picture in the Christmas greeting (src/greeting.cpp).
 101 RCDATA "kris.jpg"

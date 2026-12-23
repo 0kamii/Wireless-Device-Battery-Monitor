@@ -24,9 +24,9 @@ Battery levels of your wireless mouse, headset, keyboard and controller, right o
 - **Tiny**: a ~350 KB app using about 2 MB of RAM. It's plain C++/Win32, with no runtime and no background service, and supports per-user installation without administrator rights.
 - **Vendor apps usually aren't required**: most drivers query devices directly. Some headsets use the bundled [HeadsetControl](https://github.com/Sapd/HeadsetControl) helper. Device-specific setup, firmware patches and conflicts with vendor apps are described in the table and [Limitations](#limitations).
 - **Many brands**: Logitech, Razer, SteelSeries, Corsair, HyperX, Glorious, Jabra, JBL, PlayStation and Xbox controllers, Samsung Galaxy Buds, any Bluetooth device Windows knows a battery level for, and every headset the bundled [HeadsetControl](https://github.com/Sapd/HeadsetControl) supports.
-- **Unknown devices (experimental, off by default)**: *Try to read unknown devices* in the menu reads devices no driver knows when their HID layout matches a protocol family several brands share (Compx, Raigor, Nordic, BLK, Airoha RACE and more). It only sends battery queries, backs off from devices that stay silent, and never touches controllers or devices known to misbehave.
+- **Unknown devices (experimental, off by default)**: *Try to read unknown devices* under *Settings → Devices* reads devices no driver knows when their HID layout matches a protocol family several brands share (Compx, Raigor, Nordic, BLK, Airoha RACE and more). It only sends battery queries, backs off from devices that stay silent, and never touches controllers or devices known to misbehave.
 - **Saves controller battery (optional)**: *Disconnect idle Bluetooth controllers* closes the Bluetooth link of a game controller nobody has touched for 10 to 60 minutes. It's off by default; see [Disconnect idle Bluetooth controllers](#disconnect-idle-bluetooth-controllers).
-- **Per-app volume**: *App volumes...* in the menu (or a shortcut) opens a small mixer by the clock with the master volume and every app that has sound, each with a slider and a mute button; the Now Playing strip gets a speaker button and mouse-wheel volume for the app that is playing. See [App volumes](#app-volumes).
+- **Per-app volume**: *App volumes...* under *Settings → Sound and shortcuts* (or a shortcut) opens a small mixer by the clock with the master volume and every app that has sound, each with a slider and a mute button; the Now Playing strip gets a speaker button and mouse-wheel volume for the app that is playing. See [App volumes](#app-volumes).
 - **Now playing (optional)**: cover art, title and media buttons for whatever Windows is playing, next to the battery levels, anywhere along the taskbar, on any monitor's taskbar, or floating on the desktop where you drag it. See [Now playing](#now-playing).
 
 ## Display
@@ -38,15 +38,17 @@ Battery levels of your wireless mouse, headset, keyboard and controller, right o
 - **Disconnected (optional):** turn on *Show disconnected devices* to display a dimmed `×` for devices whose driver explicitly reports an offline wireless link. This does not infer disconnection from a missed battery poll; the default remains to hide offline devices.
 - **Two devices of one kind:** with two mice (or two controllers...) both would get the same icon, so each one gets a tiny caption of up to 3 letters in the corner of its icon, taken from its name (`MX`, `PRO`), or a number when the names do not tell them apart. A device that is alone in its kind shows no caption.
 - **Theme:** it follows light/dark mode and DPI scaling. With *Show accent colour on Start and taskbar* turned on in Windows, the hover card and tooltip take the taskbar's accent colour (with readable text), like the notification area's flyouts.
-- **Transparent taskbar themes** (e.g. Windhawk's Taskbar Styler): turn on *Background behind taskbar text* in the menu to keep the text readable over the wallpaper.
+- **Three styles:** Classic, Pixel and Christmas under *Settings → Look*; the strip, menu, dashboard and dialogs all follow the choice.
+- **Game overlay (off by default):** *Settings → Game overlay* shows battery levels over full-screen games, in a corner or anywhere you drag it.
+- **Transparent taskbar themes** (e.g. Windhawk's Taskbar Styler): turn on *Background behind taskbar text* under *Settings → Look* to keep the text readable over the wallpaper.
 - **Several monitors:** the widget shows on every monitor's taskbar, next to its clock, so it stays visible while a game runs fullscreen. *Position on the taskbar → Show the widget on* in *Display settings* picks *All monitors*, *Main monitor only*, or one display (e.g. only *Display 3*). **DisplayFusion (untested):** while DisplayFusion shows its own taskbars, *Show the widget on* also offers *Also on DisplayFusion taskbars* (off by default), which puts the strip on DisplayFusion's taskbars on monitors without a Windows taskbar, near the right end of the bar.
-- **More display options:** *Battery style* in *Display settings* picks *Icon*, *Icon (compact, percentage)* (each icon over its level, to save width), *Icon (compact, bar)* (each icon over its level bar only, no number), *Ring* (the device icon inside a ring that fills with the charge), *Tray (device icon)* or *Tray (battery percentage)* (tray icons, below); every level has a thin bar under it (blue while charging, red when low); *Brand colors* shows known brands in their color (Razer green, HyperX red, ...); two devices of the same kind get a tiny caption so they can be told apart; left and right taskbars get a column of devices.
+- **More display options:** *Battery style* under *Settings → Look* picks *Icon*, *Icon (compact, percentage)* (each icon over its level, to save width), *Icon (compact, bar)* (each icon over its level bar only, no number), *Ring* (the device icon inside a ring that fills with the charge), *Tray (device icon)* or *Tray (battery percentage)* (tray icons, below); *Show level bar under percentage* (off by default) adds a thin bar under every level (blue while charging, red when low); *Brand colors* shows known brands in their color (Razer green, HyperX red, ...); two devices of the same kind get a tiny caption so they can be told apart; left and right taskbars get a column of devices.
 - **Languages:** English, العربية, Deutsch, Español, فارسی, Français, עברית, 日本語, 한국어, Magyar, O'zbekcha, Polski, Português (Brasil), Русский, Svenska, Tiếng Việt, ภาษาไทย, Türkçe, Українська, 简体中文 and 繁體中文. The app follows the Windows display language; *Language* in the menu picks another one. See [Translations](#translations) to add or improve a language.
 - **Brand colors:** devices of 15 known brands get their maker's color, with a soft glow and a thin level bar under the
   percentage: Razer green, Logitech blue, SteelSeries orange, Corsair yellow, HyperX / ROG / ZOWIE red, PlayStation,
   Xbox, Samsung, Apple, Jabra, JBL, Cooler Master, Steam and 8BitDo (purple-pink). Each color has a dark- and a light-taskbar shade. The brand
   comes from the driver that found the device, then the vendor ID, then the name; colors and rules are in
-  `src/brands.cpp`. The ring style uses the same colors and glow for its icons (a device's own color still comes first). Turn it off with *Brand colors* in the menu.
+  `src/brands.cpp`. The ring style uses the same colors and glow for its icons (a device's own color still comes first). Turn it off with *Brand colors* under *Settings → Look*.
 
 **Tray icons** (*Battery style → Tray (battery percentage)*): one icon per device with the number drawn in it (or, with *Tray (device icon)*, the device's symbol over a level bar), plus a "Low battery" notification at 20%. The app switches to this automatically when the taskbar is vertical or can't be found.
 
@@ -54,24 +56,24 @@ Battery levels of your wireless mouse, headset, keyboard and controller, right o
 
 **Moving the strip:** drag it anywhere on any taskbar, for example from next to the clock to the left end, or onto another monitor's taskbar. It snaps to the nearest free spot there (never over the tray, the task buttons or other widgets) and stays there after a restart (`WidgetAlong`). Dropped on another monitor's taskbar, it moves to that monitor (*Show the widget on* follows), and the main taskbar shows it while that monitor is unplugged. Let go anywhere else and it goes back. A spot chosen under *Position on the taskbar*, or one of the left-end options, replaces the dragged spot.
 
-**Custom device names:** open the device submenu and select *Rename device...* to set a name
+**Custom device names:** open *Device settings...* from the device's submenu and type a *Name*
 (up to 64 characters). The name is shown in the taskbar widget's tooltip/caption,
-tray tooltip and notifications, and the device menu. Use *Reset to original name*
+tray tooltip and notifications, and the device menu. Use *Reset*
 to restore the driver's name. Names are stored locally in the current user's
 Windows registry (`Software\WirelessBattery`, `DeviceAliases`), using the stable
 device key. Renaming never changes driver matching, protocol queries, or `--list` /
 `--dump` diagnostic output. No account or network access is needed.
 
-Hover for details. Click a device for its battery history, or right-click for the menu: every device (click one to hide or show it), display mode, *Refresh now*, *Start with Windows*, and *Exit*. Levels refresh every 60 seconds (*Check battery every* in the menu changes this), and right away when a device is plugged in or the PC wakes up.
+Hover for details. Click a device for its battery history, or right-click for the menu: every device with its level (its submenu shows or hides it and opens its history and settings), *Device dashboard...*, *Refresh now*, *Settings...* and *Exit*. Everything else is in the settings window, where changes apply right away: devices, look, position, alerts and history, game overlay, sound and shortcuts, general, and updates. Levels refresh every 60 seconds (*Check battery every* under *Settings → General* changes this), and right away when a device is plugged in or the PC wakes up.
 
 ## Smart Battery Alerts (experimental)
 
-You can set a **per-device low-battery notification threshold** from each device's
-submenu: **Battery alerts** → *Use default*, *Disable notifications*,
+You can set a **per-device low-battery notification threshold** in each device's
+settings: **Battery alerts** → *Use default*, *Disable notifications*,
 or one of 5%, 10%, 15%, 20%, 25%, 30%, 35%, 40%. Settings are stored by device key in
 the current user's Windows registry (`Software\WirelessBattery`, `AlertThresholds`).
 
-The default is 20%. **Default battery alert** in the main menu changes it (Off or
+The default is 20%. **Default battery alert** under *Settings → Alerts and history* changes it (Off or
 5–40%) for every device on *Use default*; *Use this level for all devices* removes
 the per-device levels. It is stored as `DefaultAlertThreshold`.
 
@@ -88,7 +90,7 @@ show a temporary notification icon for up to one minute after an alert.
 Widget colours and the low-battery highlight still use the project's
 fixed 20% threshold, independently of the notification setting.
 
-Two more warnings follow the first one during the same discharge: **10%** (when the threshold is above 10%) and **5%**. Turn them off with **Warn again at 10% and 5%** under **Warn when...** in the menu, which holds every notification setting. **Notify when fully charged** says once per charge when a charging device is seen reaching full; a device that is already full when the app starts says nothing.
+Two more warnings follow the first one during the same discharge: **10%** (when the threshold is above 10%) and **5%**. Turn them off with **Warn again at 10% and 5%** under *Settings → Alerts and history*, which holds every notification setting. **Notify when fully charged** says once per charge when a charging device is seen reaching full; a device that is already full when the app starts says nothing.
 
 ## Now playing
 
@@ -98,7 +100,7 @@ Two more warnings follow the first one during the same discharge: **10%** (when 
 
 ## App volumes
 
-**App volumes...** in the menu opens a compact mixer at the clock's corner of the screen: the default playback device's master volume at the top, then one row per app that has an audio session (icon, name, a 0-100 slider and a mute button), like Windows' Volume Mixer but one click away. An app's processes count as one app (all of Chrome's tabs are one *Google Chrome* row), Windows' own sounds are *System sounds*, and apps on every playback device are listed. It updates live from Windows' notifications, so apps appear when they start making sound and changes made elsewhere (the Windows mixer, the app itself) show up; nothing polls the audio devices, and changing a level or mute does not interrupt playback.
+**App volumes...** under *Settings → Sound and shortcuts* opens a compact mixer at the clock's corner of the screen: the default playback device's master volume at the top, then one row per app that has an audio session (icon, name, a 0-100 slider and a mute button), like Windows' Volume Mixer but one click away. An app's processes count as one app (all of Chrome's tabs are one *Google Chrome* row), Windows' own sounds are *System sounds*, and apps on every playback device are listed. It updates live from Windows' notifications, so apps appear when they start making sound and changes made elsewhere (the Windows mixer, the app itself) show up; nothing polls the audio devices, and changing a level or mute does not interrupt playback.
 
 Drag or click a slider, turn the mouse wheel over it, or use the keyboard: Up / Down or Tab to pick a row, Left / Right (1%), Page Up / Page Down (10%), Home / End, Space or M to mute. A click outside or Esc closes it. It follows the taskbar's light or dark look and accent colour and the monitor's scaling. *Volume mixer* at the bottom opens Windows' own mixer.
 
@@ -115,15 +117,15 @@ The native, DPI-aware viewer (it follows the Windows light/dark theme) shows rec
 
 History is recorded **locally only** for connected, awake devices reporting a numeric percentage. Readings are sampled at most once every 30 minutes per device (except charging-state transitions, with a 60-second minimum). Data is kept for up to 30 days and the local file is kept under about 2 MB. The app never probes hardware beyond its existing polling, sends no history data over the network, and makes a conservative, approximate time-to-empty estimate from recent discharge observations only. At least four points, two hours, a three-percentage-point decline, a fresh reading and a stable discharge segment are required. Charging, old readings or insufficient data suppress the estimate; device-reported runtime is not available. The estimate is not a guarantee. Missing chart data is shown as gaps, not interpolated.
 
-Turn off **Record battery history** in the menu to stop saving readings; what was already saved stays until you clear it. The file is stored in `%LOCALAPPDATA%\WirelessBattery\battery_history.tsv`. Its device identities are encoded (not encrypted); the file is local to your Windows account. In `--demo`, the chart uses synthetic data that is never saved. **Note:** history starts collecting only after this feature is installed and the app has been running for a while.
+Turn off **Record battery history** under *Settings → Alerts and history* to stop saving readings; what was already saved stays until you clear it. The file is stored in `%LOCALAPPDATA%\WirelessBattery\battery_history.tsv`. Its device identities are encoded (not encrypted); the file is local to your Windows account. In `--demo`, the chart uses synthetic data that is never saved. **Note:** history starts collecting only after this feature is installed and the app has been running for a while.
 
 **Device dashboard...** (main menu, or **View in dashboard...** in a device's submenu) opens a window with all devices: an overview with each device's level and drain rate, a details tab (drain rate, full-charge runtime, battery health where the hardware reports its design capacity, each earbud and the case on their own, a 7-day trend and recent charging sessions), a side-by-side comparison of drain rates, and the charging-session history. Charging sessions are recorded locally while **Record battery history** is on.
 
 ## Microphone and headset mute
 
-**Microphone and headset mute** in the menu turns on two global shortcuts (both off by default): **Ctrl+Alt+Shift+M** mutes or unmutes the default microphone, and **Ctrl+Alt+Shift+D** mutes or unmutes the default playback device (deafen the headset). They work in any app and set both the default and the default communications device, so voice chat apps follow. A quiet notification shows the new state. Ctrl+Alt+Shift is used because Ctrl+Alt is AltGr on many keyboard layouts and shortcuts such as Ctrl+K belong to apps; if another app already owns a combination, BatteryHub says so instead of taking it.
+**Mute with a shortcut** under *Settings → Sound and shortcuts* turns on two global shortcuts (both off by default): **Ctrl+Alt+Shift+M** mutes or unmutes the default microphone, and **Ctrl+Alt+Shift+D** mutes or unmutes the default playback device (deafen the headset). They work in any app and set both the default and the default communications device, so voice chat apps follow. A quiet notification shows the new state. Ctrl+Alt+Shift is used because Ctrl+Alt is AltGr on many keyboard layouts and shortcuts such as Ctrl+K belong to apps; if another app already owns a combination, BatteryHub says so instead of taking it.
 
-**Keyboard shortcuts...** (in the main menu) opens a window to change the keys and add more shortcuts:
+**Keyboard shortcuts...** (on the same page) opens a window to change the keys and add more shortcuts:
 
 - **Change the keys:** select a shortcut, click the *Keys* box, press the new combination and click *Save to the selected one*. Tick or untick a shortcut to turn it on or off. A combination needs Ctrl or Alt, so normal typing is never taken.
 - **Shortcuts for one device:** choose *Mute a device* to mute or unmute a particular microphone or speaker/headset (not just the Windows default), or *Make a device the default* to switch Windows' default playback or recording device to it, e.g. one shortcut for the headset and one for the speakers. A device that is unplugged keeps its shortcut and works again when it comes back.
@@ -132,23 +134,23 @@ Turn off **Record battery history** in the menu to stop saving readings; what wa
 
 Shortcuts are saved in `Software\WirelessBattery` (`Hotkeys`). Earlier `MicMuteHotkey` / `DeafenHotkey` choices carry over.
 
-**Show the microphone state next to the devices** (same submenu, off by default, `MicInWidget`; taskbar widget mode) adds the microphone to the strip with your devices: the microphone and *On*, or crossed out in red and *Muted*. Click it to mute or unmute; clicking a device still opens the menu.
+**Show the microphone state next to the devices** (same page, off by default, `MicInWidget`; taskbar widget mode) adds the microphone to the strip with your devices: the microphone and *On*, or crossed out in red and *Muted*. Click it to mute or unmute; clicking a device still opens the menu.
 
-**Show the microphone state in the tray** (same submenu, off by default, `MicTrayIcon`) adds a microphone icon to the notification area, in both display modes: a microphone with a green bar while it is on, crossed out in red while it is muted, dimmed when there is no microphone. Click it to mute or unmute; right-click opens the menu. It follows every change to the Windows mute setting, whoever makes it (the hotkey, Windows sound settings, a headset that mutes through Windows), and switches along when the default microphone changes. Apps that only mute themselves, such as Discord's own mute button, don't change it. Windows 11 may put a new icon in the hidden-icons overflow at first; drag it to the taskbar to keep it in view.
+**Show the microphone state in the tray** (same page, off by default, `MicTrayIcon`) adds a microphone icon to the notification area, in both display modes: a microphone with a green bar while it is on, crossed out in red while it is muted, dimmed when there is no microphone. Click it to mute or unmute; right-click opens the menu. It follows every change to the Windows mute setting, whoever makes it (the hotkey, Windows sound settings, a headset that mutes through Windows), and switches along when the default microphone changes. Apps that only mute themselves, such as Discord's own mute button, don't change it. Windows 11 may put a new icon in the hidden-icons overflow at first; drag it to the taskbar to keep it in view.
 
 ## Disconnect idle Bluetooth controllers
 
-**Disconnect idle Bluetooth controllers** in the menu (off by default, `IdleControllerDisconnectMinutes`) disconnects a Bluetooth game controller after **10, 15, 30 or 60 minutes without input**, so a pad left on the desk doesn't drain its battery. A notification says which one ("Disconnected DualSense after 15 min idle"). The controller stays paired: press its home / PS button to reconnect.
+**Bluetooth controllers → Disconnect when idle** under *Settings → General* (off by default, `IdleControllerDisconnectMinutes`) disconnects a Bluetooth game controller after **10, 15, 30 or 60 minutes without input**, so a pad left on the desk doesn't drain its battery. A notification says which one ("Disconnected DualSense after 15 min idle"). The controller stays paired: press its home / PS button to reconnect.
 
 - **Which controllers:** only game controllers BatteryHub lists that are connected over Bluetooth and expose a standard gamepad HID collection there: DualSense / DualSense Edge / DualShock 4, Xbox Wireless controllers, Switch Pro-compatible pads, 8BitDo and other controllers in Bluetooth HID mode. Mice, keyboards, headsets and controllers on a 2.4 GHz dongle, the Xbox Wireless adapter or USB are never touched. A controller that can't be matched to its Bluetooth link without doubt is left alone.
 - **What counts as input:** buttons, sticks (beyond a small dead zone, so stick drift doesn't count), triggers and the D-pad, read from the controller's own input reports with a read-only handle (games still get every report). Battery readings and anything BatteryHub asks for never count, and nothing is sent to the controller. While a game or Steam has switched a controller to a vendor report format (for example a DualSense in Steam's full-report mode), its reports change all the time, so it counts as busy and is never disconnected. A controller whose input can't be read is never disconnected either.
 - **How:** BatteryHub asks the PC's Bluetooth radio to drop the link (`IOCTL_BTH_DISCONNECT_DEVICE` with the controller's address). That needs no administrator rights and never unpairs the controller. Time while the PC sleeps doesn't count. If the radio refuses (possible for controllers on Bluetooth LE, such as Xbox controllers with newer firmware), the failure is logged and the controller simply stays connected.
-- **Exceptions:** *Never disconnect this controller when idle* in a controller's own submenu keeps that one connected.
+- **Exceptions:** *Never disconnect this controller when idle* in a controller's own settings keeps that one connected.
 - With `--trace`, every controller watched, every disconnect and every failure is written to `%TEMP%\wirelessbattery-trace.log`.
 
 ## Headset settings (HeadsetControl, opt-in)
 
-**Headset controls (HeadsetControl)** in the menu (off by default, `HeadsetControls`) adds a **Headset settings** submenu to each headset that the bundled [HeadsetControl](https://github.com/Sapd/HeadsetControl) recognises. It only lists what HeadsetControl reports the headset can do:
+**Headset controls (HeadsetControl)** under *Settings → Sound and shortcuts* (off by default, `HeadsetControls`) adds a **Headset settings** submenu to each headset that the bundled [HeadsetControl](https://github.com/Sapd/HeadsetControl) recognises. It only lists what HeadsetControl reports the headset can do:
 
 - **Lights**: on / off (`-l`)
 - **Sidetone**: off / low / medium / high (`-s 0/32/64/128`, HeadsetControl scales this to the headset's own range)
@@ -469,7 +471,7 @@ background, 30 seconds after startup and then every 24 hours while the app is ru
 menu to see **Update available: vX.Y.Z...**, or choose **Check for updates...** yourself.
 Update information appears only in this menu: battery icons, percentages and tooltips stay the
 same, and automatic checks never show a notification or dialog. Turn off
-**Automatically check for updates** in the menu to disable background checks.
+**Automatically check for updates** under *Settings → Help and updates* to disable background checks.
 
 For an installed copy, click the update entry and **Download and install**. Nothing is installed
 without that click. The app downloads the release's `SHA256SUMS.txt` and its signature, checks the
@@ -653,7 +655,7 @@ Refresh now = Aggiorna ora
 {name} is at {percent}% = {name} è al {percent}%
 ```
 
-- **Use your own language right away:** choose *Language → Add your own language...* in the menu. It opens `%APPDATA%\WirelessBattery\lang` with `_template.txt`, which lists every phrase. Copy it to e.g. `it.txt`, fill in `@code`, `@name` and the translations, and the language appears in the menu (no restart needed). A file there with the same `@code` as a built-in language replaces its phrases, so you can also fix a single word locally.
+- **Use your own language right away:** choose *Add your own language...* under *Settings → General*. It opens `%APPDATA%\WirelessBattery\lang` with `_template.txt`, which lists every phrase. Copy it to e.g. `it.txt`, fill in `@code`, `@name` and the translations, and the language appears in the list (no restart needed). A file there with the same `@code` as a built-in language replaces its phrases, so you can also fix a single word locally.
 - **Share it with everyone:** send the file as a pull request to [`lang/`](lang). The build includes every file in that folder automatically; no code change is needed.
 - Keep `{placeholders}` as they are, and add `@rtl = 1` for right-to-left scripts. Phrases left empty stay English, so a partial translation is fine.
 - The `--list` and `--dump` output stays English on purpose: it is pasted into GitHub issues.

@@ -941,10 +941,9 @@ LRESULT CALLBACK SinkProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 
 // Command offsets from the menu's first id.
 enum MenuCmd : UINT {
-    kCmdMode = 0,                     // + Mode
-    kCmdMain = 8, kCmdAll, kCmdGone,  // which taskbars
+    // kCmdMode (now_playing.h) + Mode
+    kCmdMain = now_playing::kCmdBars, kCmdAll, kCmdGone,  // which taskbars
     kCmdMonitor = 16,                 // + index into g_menuMonitors (up to 32)
-    kCmdLock = 60, kCmdReset,
 };
 UINT g_menuFirst;
 std::vector<widget::MonitorOption> g_menuMonitors;

@@ -4,6 +4,7 @@
 #include "update_apply.h"
 #include "update_signature.h"
 #include "i18n.h"
+#include "krispy_win.h"
 #include <winhttp.h>
 #include <bcrypt.h>
 #include <shellapi.h>
@@ -53,7 +54,7 @@ HWND DialogOwner(HWND owner) {
 void ShowMessage(HWND owner, const wchar_t* text) {
     if (dialogOpen || shuttingDown) return;
     dialogOpen = true;
-    MessageBoxW(DialogOwner(owner), T(text), T(L"BatteryHub update"), MB_OK | MB_ICONINFORMATION);
+    kwin::Say(DialogOwner(owner), T(L"BatteryHub update"), T(text), "refresh");
     dialogOpen = false;
 }
 
@@ -312,6 +313,10 @@ void ToggleAutomatic() {
     RegSetKeyValueW(HKEY_CURRENT_USER, Settings, L"AutoCheckUpdates", REG_DWORD, &value, sizeof(value));
 }
 
+bool Found() {
+    return !known.tag.empty();
+}
+
 std::wstring MenuLabel() {
     if (operation == Operation::Installing) return T(L"Installing update...");
     if (operation == Operation::Checking) return T(L"Checking for updates...");
@@ -486,28 +491,90 @@ Result DownloadRelease() {
     return out;
 }
 
-struct DownloadDialogState { bool automaticClose = false; };
-
-HRESULT CALLBACK DownloadDialog(HWND dialog, UINT notification, WPARAM button, LPARAM, LONG_PTR context) {
-    auto* state = reinterpret_cast<DownloadDialogState*>(context);
-    if (notification == TDN_TIMER) {
-        SendMessageW(dialog, TDM_SET_PROGRESS_BAR_POS, progress.load(), 0);
-        if (done && state) {
-            state->automaticClose = true;
-            SendMessageW(dialog, TDM_CLICK_BUTTON, IDCANCEL, 0);
-            state->automaticClose = false;
-        }
-    } else if (notification == TDN_BUTTON_CLICKED && button == IDCANCEL &&
-               (!state || !state->automaticClose)) {
-        // Cancel/Escape always vetoes installation, even if the worker has just finished.
-        Cancel();
-        if (!done) {
-            SendMessageW(dialog, TDM_SET_ELEMENT_TEXT, TDE_CONTENT, (LPARAM)T(L"Cancelling download..."));
-            return S_FALSE;
-        }
+// "Downloading and verifying the update", with how far it is. Closing it cancels.
+class Progress : public kwin::Window {
+public:
+    float shown = 0;
+    bool stopping = false;
+    void Setup(HWND owner) {
+        gear::Cfg g;
+        g.id = "headset", g.v = 45, g.st = gear::St::Charging, g.noValue = true, g.live = true, g.sx = 88;
+        Banner(g);
+        kui::Canvas m(1, 1, 1);
+        Open(owner, T(L"BatteryHub update"), 440, (kwin::CurrentStyle() ? 224 : 212) + m.Para(Note(), 0, 0, 340, 13, 18, 400, 0) - 18 +
+                                                      m.Para(T(L"Downloading and verifying the update"), 0, 0, 400, 18, 24, 700, 0) - 24);
+        Every(100);
     }
-    return S_OK;
-}
+
+protected:  // for tests/update_win_test.cpp
+    std::wstring Note() const { return stopping ? T(L"Cancelling download...") : T(L"BatteryHub will close briefly while the update is installed."); }
+    void Paint(kui::Canvas& c) override {
+        float y = y0 + 8;
+        const std::wstring head = T(L"Downloading and verifying the update");
+        y += c.Para(head, 20, y, 400, 18, 24, 700, t().fg) + 16;
+        Hot(900, 20, y0 + 8, 400, 24, head, kwin::Role::Text);
+        if (pixel()) {
+            gear::Cfg g;
+            g.scene = gear::Scene::Tube, g.w = 400, g.h = 24, g.r = 6, g.part = shown / 100, g.noValue = g.noSnow = g.live = true;
+            Scene(c, 1, 20, y - 4, 1, g);
+            y += 20;
+        } else {
+            c.Box(20, y, 400, 8, 4, t().track);
+            if (shown > 0) c.Box(20, y, std::max(8.0f, 4 * shown), 8, 4, t().sky);
+            y += 8;
+        }
+        y += 16;
+        const std::wstring part = std::to_wstring((int)shown) + L"%";
+        c.Text(part, 420, y, 0, 18, 13, 700, t().fg, kui::Right);
+        Hot(901, 370, y, 50, 18, part, kwin::Role::Text);
+        const float h = c.Para(Note(), 20, y, 340, 13, 18, 400, t().sub);
+        Foot(c, W - 20, y + h + 24, { { 1, T(L"Cancel"), kwin::Look::Plain, !stopping } });
+    }
+    void Click(int) override {
+        // Cancel and Esc always veto the installation, even if the worker has just finished.
+        Cancel();
+        stopping = true;
+        Repaint();
+    }
+    bool Key(WPARAM vk) override { return vk == VK_ESCAPE ? (Click(1), true) : false; }
+    void Tick() override {
+        if (done) { Close(1); return; }
+        const float now = (float)std::min(100u, progress.load());
+        if (now != shown) shown = now, Repaint();
+    }
+};
+
+class Available : public kwin::Window {
+public:
+    bool install = false;
+    std::wstring note;
+    void Setup(HWND owner) {
+        gear::Cfg g;
+        g.id = "headset", g.v = 60, g.st = gear::St::Full, g.noValue = true, g.live = true, g.sx = 88;
+        Banner(g);
+        kui::Canvas m(1, 1, 1);
+        Open(owner, T(L"BatteryHub update"), 440, 44 + 8 + 64 + (note.empty() ? 0 : 16 + m.Para(note, 0, 0, 400, 13, 18, 400, 0)) + 24 + 36 + 20);
+    }
+
+private:
+    void Paint(kui::Canvas& c) override {
+        const float y = y0 + 8;
+        static HICON icon = (HICON)LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, 256, 256, 0);
+        c.Hicon(icon, 20, y + 4, 56);
+        const std::wstring head = T(L"A new version is available"), was = TF(L"Installed version: {version}", { { L"version", appversion::wide } }),
+                           now = TF(L"Available version: {version}", { { L"version", Widen(known.tag) } });
+        c.Text(head, 92, y, 330, 26, 20, 700, t().fg);
+        c.Text(was, 92, y + 26, 330, 19, 13, 400, t().sub);
+        c.Text(now, 92, y + 45, 330, 19, 13, 700, t().fg);
+        Hot(900, 92, y, 330, 64, head + L". " + was + L". " + now, kwin::Role::Text);
+        float at = y + 64;
+        if (!note.empty()) at += 16 + c.Para(note, 20, at + 16, 400, 13, 18, 400, t().sub), Hot(901, 20, y + 80, 400, 36, note, kwin::Role::Text);
+        std::vector<Item> foot{ { 2, T(L"Later") }, { 101, T(L"Release notes") } };
+        if (install) foot.push_back({ 100, T(L"Download and install"), kwin::Look::Primary });
+        Foot(c, W - 20, at + 24, foot);
+    }
+    void Click(int id) override { Close(id == 2 ? 0 : id); }
+};
 
 void DownloadAndInstall(HWND owner) {
     if (Busy() || shuttingDown) return;
@@ -526,18 +593,9 @@ void DownloadAndInstall(HWND owner) {
         { std::lock_guard<std::mutex> lock(resultMutex); result = std::move(downloaded); }
         done = true;
     });
-    DownloadDialogState state;
-    TASKDIALOGCONFIG config{ sizeof(config) };
-    config.hwndParent = DialogOwner(owner);
-    config.dwFlags = TDF_SHOW_PROGRESS_BAR | TDF_CALLBACK_TIMER;
-    config.dwCommonButtons = TDCBF_CANCEL_BUTTON;
-    config.pszWindowTitle = T(L"BatteryHub update");
-    config.pszMainInstruction = T(L"Downloading and verifying the update");
-    config.pszContent = T(L"BatteryHub will close briefly while the update is installed.");
-    config.pfCallback = DownloadDialog;
-    config.lpCallbackData = reinterpret_cast<LONG_PTR>(&state);
-    HRESULT dialogResult = TaskDialogIndirect(&config, nullptr, nullptr, nullptr);
-    if (FAILED(dialogResult)) Cancel();
+    Progress window;
+    window.Setup(DialogOwner(owner));
+    if (window.Modal() != 1) Cancel();
     if (worker.joinable()) worker.join();
     done = false;
     Result downloaded;
@@ -561,33 +619,34 @@ void ShowAvailable(HWND owner) {
     // Scoop owns its app folder: installing over it would fight `scoop update`, so only point there.
     bool scoop = ScoopInstall(ExecutablePath());
     if (scoop) installed.valid = false;
-    std::wstring content = TF(L"Installed version: {version}", { { L"version", appversion::wide } }) + L"\n" +
-                           TF(L"Available version: {version}", { { L"version", Widen(known.tag) } });
+    Available window;
+    window.install = installed.valid;
     if (scoop)
-        content += std::wstring(L"\n\n") + T(L"BatteryHub was installed with Scoop. To update, run: scoop update batteryhub");
+        window.note = T(L"BatteryHub was installed with Scoop. To update, run: scoop update batteryhub");
     else if (!installed.valid)
-        content += std::wstring(L"\n\n") + T(L"This is a portable or unregistered copy. Download the portable ZIP from the release page.");
-    TASKDIALOG_BUTTON buttons[3] = {
-        { 100, T(L"Download and install") }, { 101, T(L"Release notes") }, { IDCANCEL, T(L"Later") }
-    };
-    TASKDIALOGCONFIG config{ sizeof(config) };
-    config.hwndParent = DialogOwner(owner);
-    config.pszWindowTitle = T(L"BatteryHub update");
-    config.pszMainInstruction = T(L"A new version is available");
-    config.pszContent = content.c_str();
-    config.pButtons = installed.valid ? buttons : buttons + 1;
-    config.cButtons = installed.valid ? 3 : 2;
-    config.nDefaultButton = IDCANCEL;
-    int clicked = IDCANCEL;
+        window.note = T(L"This is a portable or unregistered copy. Download the portable ZIP from the release page.");
     dialogOpen = true;
-    HRESULT status = TaskDialogIndirect(&config, &clicked, nullptr, nullptr);
+    window.Setup(DialogOwner(owner));
+    const int clicked = window.Modal();
     dialogOpen = false;
-    if (SUCCEEDED(status) && !shuttingDown) {
+    if (!shuttingDown) {
         if (clicked == 101) ShellExecuteW(owner, L"open", Widen(known.page).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         if (clicked == 100) DownloadAndInstall(owner);
     }
 }
 }
+
+#ifdef KRISPY_SHOTS
+void TestShow(HWND owner, int which) {
+    known.tag = "v3.9.0";
+    if (which) { Progress p; p.shown = 62; progress = 62; p.Setup(DialogOwner(owner)); p.Modal(); return; }
+    Available a;
+    a.install = true;
+    a.Setup(DialogOwner(owner));
+    a.Modal();
+    known.tag.clear();
+}
+#endif
 
 Installation FindInstallation(const std::wstring& executable) {
     Installation out;

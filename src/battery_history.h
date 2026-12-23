@@ -29,11 +29,16 @@ std::vector<Point> Recent(const std::wstring& key, int hours);
 // Empty when the conservative runtime forecast is unavailable; the UI should display % instead.
 std::wstring EstimatedRuntimeText(const std::wstring& key);
 // Non-modal native Win32 history viewer; device identity remains the original key.
-void Show(HWND owner, const std::wstring& key, const std::wstring& displayName);
+// `icon`: the device's drawing (strip_view::DeviceIcon).
+void Show(HWND owner, const std::wstring& key, const std::wstring& displayName, const char* icon = "device");
 // What the viewer's "Return to dashboard" button calls, with the shown device's key; the viewer then closes.
 void SetDashboardOpener(void (*open)(const std::wstring& key));
+void Restyle();  // the style has changed
+void Close();
 // The in-memory sample store, for the device dashboard (PR #3946).
 const Store& GetStore();
+// The readings of one device in `store`; with --demo the made-up ones.
+std::vector<Sample> Readings(const Store& store, const std::wstring& key, int64_t since, int64_t now);
 // Deletes every recorded reading of one device (reset measurements, delete or forget a device); false when the
 // file could not be rewritten (the readings are kept then).
 bool ClearDevice(const std::wstring& key);

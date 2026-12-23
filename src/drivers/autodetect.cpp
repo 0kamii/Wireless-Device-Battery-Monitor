@@ -300,7 +300,7 @@ bool BlkSkipsOther(uint16_t vid, uint16_t pid) {
 // CHERRY and Akko put a checksum in the EVision frame's id bytes, and the AULA X9 needs a START/END
 // transaction, so the EVision reader never gets their ids.
 bool EvisionSkipsOther(uint16_t vid, uint16_t pid) {
-    return vid == 0x046A || vid == 0x38EE || (vid == 0x320F && pid == 0x22A0);
+    return vid == 0x046A || vid == 0x38EE || (vid == 0x320F && (pid == 0x22A0 || pid == 0x22BA));
 }
 
 struct FamilySpec {

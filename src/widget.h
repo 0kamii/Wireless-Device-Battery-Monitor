@@ -13,9 +13,6 @@ struct WidgetItem {
     DeviceKind kind = DeviceKind::Other;
     int  percent  = -1;     // -1 = unknown
     std::wstring text;      // shown instead of the percentage when set (coarse levels like "Low")
-    int  budLeft  = -1;     // earbuds: each one's level, drawn as "[left bud] 80 [right bud] 75" (-1 = none)
-    int  budRight = -1;
-    int  budCase  = -1;     // the charging case, drawn after the buds when known
     bool charging = false;
     bool full     = false;  // on power and fully charged: a green check mark instead of the bolt
     bool dim      = false;  // asleep / stale value
@@ -31,8 +28,6 @@ struct WidgetItem {
     Accent accent  = Accent::None;  // brand color for the icon, its glow and the level bar
     // Shown in the card that opens when the mouse rests on this device in the strip.
     std::wstring name;               // display name (custom name when renamed)
-    std::wstring status;             // "49%, charging", "asleep" ...
-    std::vector<std::wstring> info;  // extra lines: estimated time to empty, connection
     // Recorded levels of the last 24 hours for the card's small chart: {seconds ago (<= 0), percent}.
     std::vector<std::pair<long long, int>> trend;
     double hoursLeft = -1;      // estimated time to empty (the chart's dashed forecast), -1 = none
@@ -41,6 +36,15 @@ struct WidgetItem {
     bool scufOutline = false;   // a SCUF Nemesis Pro: its own controller outline instead of the gamepad glyph
     bool alert = false;         // icon and text in red (microphone muted)
     int clickId = 0;            // reported with a left click on this item (wParam of the click message); 0 = a device
+    // For the redesigned strip and card.
+    const char* icon = nullptr;       // a kui icon and pixel sprite ("budL", "micoff" ...); null: by the device's kind
+    bool asleep = false, offline = false;
+    int steps = 0;                    // coarse levels: 1 low, 2 medium, 3 high (0: a real percentage)
+    std::wstring via;                 // the card's top right: "2.4 GHz", "Bluetooth", "USB cable"
+    std::wstring side;                // beside the large level: "3 d 4 h left", "full in ~1 h 20 min"
+    std::vector<std::pair<std::wstring, std::wstring>> rows;  // the card's rows: label, value
+    struct Bud { const char* icon; std::wstring name; int percent; bool charging; };
+    std::vector<Bud> buds;            // earbuds: left, right and case in the card
 };
 
 namespace widget {
@@ -60,8 +64,11 @@ void SetItems(const std::vector<WidgetItem>& items, const std::wstring& summary)
 // The 24-hour chart in the card shown when the mouse rests on a device (on by default).
 void SetCardChart(bool chart);
 void SetLightTheme(bool light);
-// Re-reads "Show accent colour on Start and taskbar" and the accent colour: the hover card and the plain tooltip
-// take the taskbar's accent colour while it is shown there. Call on WM_SETTINGCHANGE "ImmersiveColorSet".
+// The look (kui::Style): Classic, Pixel or Christmas (kept across Create/Destroy).
+void SetLook(int look);
+void Redraw();  // with other device icons
+// Re-reads "Show accent colour on Start and taskbar" and the accent colour: the hover card
+// takes the taskbar's accent colour while it is shown there. Call on WM_SETTINGCHANGE "ImmersiveColorSet".
 void RefreshAccent();
 // Draws a rounded plate in the taskbar's colours behind the text (kept across Create/Destroy).
 void SetBackground(bool on);
@@ -69,6 +76,8 @@ void SetBackground(bool on);
 void SetShowPercentSign(bool on);
 // Draw a thin level bar under numeric levels in the Icon style (kept across Create/Destroy).
 void SetShowLevelBar(bool on);
+// Classic: icons and numbers in the size of version 1.1.4.
+void SetSmall(bool on);
 // How each device is drawn (kept across Create/Destroy):
 //  * Icon: icon + percentage in one row
 //  * CompactPercent: icon above the percentage (no level bar), narrower; only where the taskbar is tall
@@ -135,6 +144,8 @@ std::vector<MonitorOption> OtherMonitors();
 // Dragging a strip with the mouse and dropping it on a taskbar saves that spot (WidgetAlong): every strip then sits
 // as near to it as fits. Dropped on another monitor's taskbar, the strip moves to that monitor, and MonitorChoice()
 // changes (it is saved as WidgetMonitor). The menu's placement options call ClearDraggedSpot().
+// Ctrl+drag off the taskbar floats the strip on the desktop (WidgetFloat, WidgetFloatPos): one always-on-top popup
+// on a plate replaces the taskbar strips until it is dragged onto a taskbar or a placement is picked from the menu.
 void ClearDraggedSpot();
 bool HasDraggedSpot();
 const std::wstring& MonitorChoice();

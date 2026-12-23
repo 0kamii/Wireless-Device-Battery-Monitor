@@ -8,9 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdint>
 #include <cstring>
-#include <cwchar>
 #include <memory>
 #include <string>
 #include <vector>
@@ -18,6 +16,8 @@
 #include "greeting_rules.h"
 #include "i18n.h"
 #include "krispy_ui.h"
+#include "pixel_gear.h"
+#include "xmas_common.h"
 
 namespace greeting {
 namespace {
@@ -63,22 +63,6 @@ bool Quiet() {
            (q == QUNS_NOT_PRESENT || q == QUNS_BUSY || q == QUNS_RUNNING_D3D_FULL_SCREEN || q == QUNS_PRESENTATION_MODE);
 }
 
-constexpr wchar_t kSettings[] = L"Software\\WirelessBattery";
-DWORD Load(const wchar_t* name) {
-    DWORD v = 0, size = sizeof(v);
-    return RegGetValueW(HKEY_CURRENT_USER, kSettings, name, RRF_RT_REG_DWORD, nullptr, &v, &size) == ERROR_SUCCESS ? v : 0;
-}
-void Save(const wchar_t* name, DWORD v) { RegSetKeyValueW(HKEY_CURRENT_USER, kSettings, name, REG_DWORD, &v, sizeof(v)); }
-
-UINT MonitorDpi(HMONITOR mon) {
-    UINT x = 96, y = 96;
-    using Fn = HRESULT(WINAPI*)(HMONITOR, int, UINT*, UINT*);
-    static HMODULE sh = LoadLibraryExW(L"shcore.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-    if (sh)
-        if (auto f = (Fn)(void*)GetProcAddress(sh, "GetDpiForMonitor")) f(mon, 0, &x, &y);
-    return x ? x : 96;
-}
-
 // ---- the picture ----
 
 // kris.jpg at size x size opaque pixels; empty when it cannot be read.
@@ -119,20 +103,6 @@ std::vector<DWORD> Picture(int size) {
 
 struct Ink { char ch; unsigned rgb; };
 using Inks = std::vector<Ink>;
-
-const char* Drawing(const char* id) {  // rows of cells, a letter for a colour; '.' for none, '/' after a row
-    static const struct { const char* id; const char* rows; } k[] = {
-        { "mouse", "..aaaaa../.waakaab./waaakaaab/waakkkaab/waakkkaab/waaakaaab/kkkkkkkkk/waaaaaaab/waaaaaaab/waaaaaaab/aaaaaaabb/.aaaaabb./..bbbbb.." },
-        { "headset", "....aaaaaaa..../..aaawwwwwaaa../.aab.......baa./.ab.........ba./.a...........a./kkk.........kkk/waak.......kaab/waak.......kaab/waak.......kaab/waak.......kaab/kkk.........kkk/.b............./..bbb.........." },
-        { "gamepad", "...aaa.....aaa.../..aaaaaaaaaaaaa../.aakaaaaaaaaagaa./.akkkaaaaaaagaga./aaakaaaaaaaaagaaa/aaaaaaaaaaaaaaaaa/aaaaabbbbbbbaaaaa/aaab.........baaa/aab...........baa/.b.............b." },
-        { "buds", ".aaaa...aaaa./aawwa...awwaa/aawwa...awwaa/aaaaa...aaaaa/.aaaa...aaaa./...aa...aa.../...aa...aa.../...aa...aa.../...aa...aa.../...bb...bb..." },
-        { "star", "...a.../...a.../aaaaaaa/.aaaaa./.aa.aa./.a...a." },
-        { "hat", "...rr../..rrrr./.rrrrr./wwwwwww" },
-    };
-    for (const auto& d : k)
-        if (!std::strcmp(d.id, id)) return d.rows;
-    return nullptr;
-}
 
 const char* Big(char c) {  // the greeting's letters, 9 high
     switch (c) {
@@ -335,8 +305,8 @@ struct Scene {
             if (p <= 0) continue;
             const double hop = t > 5 && ph < 0.45 ? std::sin(ph / 0.45 * kPi) * 5 : 0;
             const int y = Rnd(-24 + (Ground(d.x + d.w / 2) + 2 - d.h + 24) * Drop(p) - hop);
-            Sprite(Drawing(d.id), d.ink, d.x, y, d.h);
-            Sprite(Drawing("hat"), hat, d.x + (d.w - 7) / 2 + d.hat, y - (n == 1 ? 3 : 4));
+            Sprite(gear::Rows(d.id), d.ink, d.x, y, d.h);
+            Sprite(gear::Rows("hat"), hat, d.x + (d.w - 7) / 2 + d.hat, y - (n == 1 ? 3 : 4));
         }
         PaintKris();  // from here on in front of his picture
         const int off = t - shakenAt < 0.4 ? Rnd(std::sin((t - shakenAt) * 50)) : 0;
@@ -368,7 +338,7 @@ struct Scene {
         }
         static const int at[][2] = { { 0, 5 }, { -2, 8 }, { 3, 13 }, { -2, 15 }, { 1, 17 }, { -5, 24 }, { 4, 23 }, { 0, 22 }, { 6, 25 } };
         for (int n = 0; n < 9; ++n) R(x + at[n][0], b - 31 + at[n][1], 1, 1, t > kFullAt && ((int)(t * 2) + n) % 3 ? X(bulbs[n % 2]) : X(0x145a2a));
-        Sprite(Drawing("star"), { { 'a', t > kFullAt ? 0xf6c945u : 0x4d6b52u } }, x - 3, b - 36);
+        Sprite(gear::Rows("star"), { { 'a', t > kFullAt ? 0xf6c945u : 0x4d6b52u } }, x - 3, b - 36);
     }
 
     void PaintBattery(const Inks& hat) {
@@ -567,7 +537,7 @@ RECT Room(bool pointer, float& k) {
     HMONITOR mon = MonitorFromPoint(at, pointer ? MONITOR_DEFAULTTONEAREST : MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO mi{ sizeof(mi) };
     GetMonitorInfoW(mon, &mi);
-    k = MonitorDpi(mon) / 96.0f;
+    k = xmas_common::MonitorDpi(mon) / 96.0f;
     return mi.rcWork;
 }
 
@@ -735,12 +705,12 @@ void Tick() {
     }
     const SYSTEMTIME st = LocalNow();
     if (!greeting_rules::IsDay(st.wMonth, st.wDay) || g_show.wnd) return;
-    if (!greeting_rules::Due(st.wYear, st.wMonth, st.wDay, (int)Load(YearSetting()), now, g_nextAt) || Quiet()) return;
+    if (!greeting_rules::Due(st.wYear, st.wMonth, st.wDay, (int)xmas_common::Load(YearSetting(), 0), now, g_nextAt) || Quiet()) return;
     OpenPop();
 }
 
 void Play() {
-    Save(YearSetting(), LocalNow().wYear);
+    xmas_common::Save(YearSetting(), LocalNow().wYear);
     const RECT from = g_pop.at;
     const bool popped = g_pop.wnd != nullptr;
     HidePop(0);

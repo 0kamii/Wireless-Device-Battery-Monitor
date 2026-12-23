@@ -6,12 +6,15 @@
 //   crc   = CRC-16/MODBUS (init 0xFFFF, reflected poly 0xA001) over bytes [0 .. 8+len-1], LE
 //   query = cmd 0xC007, payload len 0 (read-only battery request)
 //   reply = cmd 0xC007 (or 0xE001 push): payload[0] = device count N, followed by N pairs (id, status)
-//           id: 0x02 left, 0x03 right, 0x04 case; status: bit 7 charging, bits 0..6 percent (0..100)
+//           id: 0x02 left, 0x03 right, 0x04 case, 0x06 single body (headphones, neckband);
+//           status: bit 7 charging, bits 0..6 percent (0..100)
 // Source: community reverse-engineered Nothing/CMF protocol (radiance-project/ear-web,
 // Vadim-Karpenko/ear-tray, pedrordgs/nothing-ear).
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cwctype>
+#include <string>
 
 namespace NothingEar {
 
@@ -25,7 +28,20 @@ struct Status {
     bool leftCharging = false;
     bool rightCharging = false;
     bool caseCharging = false;
+    int body = -1;       // headphones / neckband: one battery for the whole device (id 0x06)
+    bool bodyCharging = false;
 };
+
+// Bluetooth names of the Nothing / CMF audio devices ear-web lists: Nothing Ear (1)/(2)/(3)/(3a)/(a)/(open)/(Stick),
+// Nothing Headphone (1)/(1) Pro/(a), CMF Buds / Buds 2 / 2a / 2 Plus / Pro 2, CMF Headphone Pro, CMF Neckband Pro,
+// CMF Clip Pro. Headphone, neckband and clip are generic words, so those need "nothing" or "cmf" in the name too.
+inline bool LooksLikeNothingAudio(std::wstring n) {
+    for (auto& ch : n) ch = (wchar_t)std::towlower(ch);
+    auto has = [&](const wchar_t* s) { return n.find(s) != std::wstring::npos; };
+    const bool brand = has(L"nothing") || has(L"cmf");
+    if (brand && (has(L"ear") || has(L"buds") || has(L"headphone") || has(L"neckband") || has(L"clip"))) return true;
+    return has(L"ear (") || has(L"ear 3a");
+}
 
 inline std::uint16_t Crc16Modbus(const std::uint8_t* data, std::size_t size) {
     std::uint16_t crc = 0xFFFF;
@@ -73,6 +89,7 @@ inline bool FindStatus(const std::uint8_t* data, std::size_t size, Status& out) 
             if (id == 0x02) { s.left = pct; s.leftCharging = chg; any = true; }
             else if (id == 0x03) { s.right = pct; s.rightCharging = chg; any = true; }
             else if (id == 0x04) { s.caseLevel = pct; s.caseCharging = chg; any = true; }
+            else if (id == 0x06) { s.body = pct; s.bodyCharging = chg; any = true; }
         }
         if (any) {
             out = s;
