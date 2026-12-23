@@ -126,7 +126,7 @@ const wchar_t* const kIconColorNames[] = { L"Red", L"Orange", L"Yellow", L"Green
 // "Red at or below" levels; 15 is the default.
 const int kWarnLevels[] = { 50, 40, 30, 20, 15, 10, 5 };
 // Where every release is listed, for "Install another version...".
-const wchar_t* kReleasesPage = L"https://git.krisgfx.com/krisgfx/Wireless-Device-Battery-Monitor/releases";
+const wchar_t* kReleasesPage = L"https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/releases";
 
 const wchar_t* kAppName = L"BatteryHub";
 
