@@ -48,4 +48,12 @@ private:
     bool charging_ = false;
 };
 
+// Custom Halo75 V2 firmware packs the level into one out-of-range usage:
+// 0x0300 + percent on battery, 0x0400 + percent while charging.
+inline BatterySample DecodeSingleReport(const std::uint8_t* report, std::size_t size) {
+    if (size < 3 || report[0] != 0x03 || report[1] > 100) return {};
+    if (report[2] != 0x03 && report[2] != 0x04) return {};
+    return {report[1], report[2] == 0x04};
+}
+
 }  // namespace nuphy

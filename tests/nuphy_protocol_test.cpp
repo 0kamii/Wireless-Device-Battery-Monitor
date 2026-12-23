@@ -80,4 +80,16 @@ int main() {
     assert(Consume(frame, 0x19, 5100) == -1);
     const auto expired = ConsumeSample(frame, 0, 5150);
     assert(expired.percent == 73 && !expired.charging);
+    // Halo75 V2: one report, captured from the keyboard at 67% (03 43 03).
+    const auto single = [](std::uint8_t id, std::uint8_t low, std::uint8_t high) {
+        const std::uint8_t report[] = {id, low, high};
+        return nuphy::DecodeSingleReport(report, sizeof report);
+    };
+    assert(single(3, 0x43, 3).percent == 67 && !single(3, 0x43, 3).charging);
+    assert(single(3, 100, 4).percent == 100 && single(3, 100, 4).charging);
+    assert(single(3, 0, 3).percent == 0);
+    assert(single(3, 101, 3).percent == -1);
+    assert(single(3, 0xe9, 0).percent == -1);  // volume up
+    assert(single(3, 0, 0).percent == -1);     // release
+    assert(single(2, 0x43, 3).percent == -1);
 }

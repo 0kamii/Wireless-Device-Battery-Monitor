@@ -170,6 +170,7 @@ Redragon M602-KS battery percentage was verified on the 2.4 GHz receiver (`258A:
 |---|---|---|
 | **NuPhy** | WH80 over USB cable (`19F5:A011`), 2.4 GHz dongle (`19F5:8F01`) or Bluetooth (`19F5:324A`), hardware-tested | USB: read-only NuPhyIO battery query; dongle: read-only config read as the NuPhyIO page sends it, no charging indication; Bluetooth: Windows battery level with keyboard classification ([protocol notes](docs/nuphy.md)) |
 | **NuPhy** | Halo96 V2 QMK/VIA ANSI with custom battery telemetry firmware, on its 2.4 GHz receiver (`19F5:3247`, Windows) | Passive HID reports. [Firmware download](https://github.com/ollycrossley/nuphy-custom-firmware/releases/tag/v0.1.0) · [Driver details](docs/nuphy-halo96-v2.md) |
+| **NuPhy** | Halo75 V2 ANSI with a custom firmware patch, on its 2.4 GHz receiver (`19F5:3247`, Windows), hardware-tested | Passive HID reports, with charging state. [Firmware patch and driver details](docs/nuphy-halo75-v2.md) |
 | **DARKRIM** | SHADOW (寸渊影弑) on its `3654:6901` USB receiver (hardware-tested) | Read-only CRC-checked battery query and charging flag; observed coarse readings in 10% steps, finer precision unverified ([protocol notes](docs/darkrim.md)) |
 | **Inphic** | IN10R MAX / IN10 MAX on the KP 8K receiver (`1D57:FA65`; model `73` hardware-tested, model `74` untested) | Passive Xenta status reports; two matching frames confirm the level ([protocol notes](docs/inphic.md)) |
 | **ASTRO** | A50 X (`046D:0B0B`, tested), A50 Gen 5 (`046D:0B1C`), A50 Gen 4 (`9886:002C` tested, `002D`/`002A`), A50 Gen 3 (`9886:0015` tested, `0014`/`0018`/`001D`/`0026`), A20 Wireless (`9886:0037`–`0045`), via USB base station | Battery percentage, charging and docked status |
@@ -610,7 +611,7 @@ The tray icon works natively on KDE Plasma; GNOME needs an AppIndicator host suc
 
 Not on Linux yet: AirPods, Phone Link, Sony / Marshall / Soundcore / JBL speaker Bluetooth readers,
 the GameSir Cyclone Pro over Bluetooth LE, Sony INZONE headsets, the Logitech G435 over Bluetooth,
-the NuPhy Halo96, ArmorX and the Xbox (XInput) fallback.
+the NuPhy Halo75 V2 and Halo96 V2, ArmorX and the Xbox (XInput) fallback.
 
 ## Limitations
 

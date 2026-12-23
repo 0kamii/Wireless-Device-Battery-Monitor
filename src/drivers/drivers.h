@@ -97,7 +97,7 @@ void PollIChipKeyboard(PollContext& ctx);  // I-CHIP 056D:C077 keyboard receiver
 void PollCherry(PollContext& ctx);    // CHERRY MX 3.0S and MX-LP 2.1 keyboards, plus the XTRFY 1K mouse receiver
 void PollNuphy(PollContext& ctx);     // NuPhy WH80 over USB cable (19F5:A011) or 2.4 GHz dongle (19F5:8F01)
 void PollWobkey(PollContext& ctx);    // Wobkey Rainy75 V2 keyboard (36B0:3071 receiver / 36B0:3075 cable)
-void PollNuphyHalo96(PollContext& ctx); // Halo96 V2 with custom telemetry over the stock 2.4 GHz receiver
+void PollNuphyHalo96(PollContext& ctx); // Halo96 V2 / Halo75 V2 with custom telemetry over the stock 2.4 GHz receiver
 void PollCrociris(PollContext& ctx);  // CROCIRIS X7 series mice on the 36F9:AA20 "X7 Receiver 8K"
 void PollXiberia(PollContext& ctx);  // K03S Wireless 7.1 on its exact 36F9:C001 receiver
 void PollArbiter(PollContext& ctx);   // Arbiter Studio Akitsu mice on 373E (before Lamzu, same vendor id)
