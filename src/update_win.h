@@ -11,6 +11,8 @@ void Tick(HWND owner);
 void Shutdown();
 std::wstring MenuLabel();
 bool Found();  // a newer version is known
+std::wstring PendingNotice();  // the new version the user has not been notified about yet, or empty
+void NoticeShown();            // remembers that version, so each one is announced once
 bool Busy();
 bool AutomaticEnabled();
 bool Supported();

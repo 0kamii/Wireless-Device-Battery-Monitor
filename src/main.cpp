@@ -926,6 +926,8 @@ HICON NoticeArt(const char* icon, Tone tone, int level) {
     return kept;
 }
 
+bool g_updateNotice = false;  // the notification on the short-lived icon is about an update
+
 void ShowNotification(TrayEntry& e, const std::wstring& title, const std::wstring& message, Tone tone) {
     const HICON art = NoticeArt(strip_view::DeviceIcon(e.st), tone, e.st.percent >= 0 ? e.st.percent : e.reading.percent);
     if (!g_useWidget && e.added) {
@@ -934,6 +936,7 @@ void ShowNotification(TrayEntry& e, const std::wstring& title, const std::wstrin
     }
     // Windows notification balloons need a tray icon. Keep a temporary one in widget mode
     // long enough for the shell to display the notification, then remove it.
+    g_updateNotice = false;
     if (!g_placeholderIcon) g_placeholderIcon = EmptyIcon(L"\u2013");
     g_alertIconAdded =
         TrayShow(g_alertIconAdded, ALERT_ICON_ID, g_placeholderIcon, L"BatteryHub", title.c_str(), message, NIIF_WARNING, art);
@@ -967,10 +970,19 @@ void ShowShortRuntimeAlert(TrayEntry& e, const std::wstring& left) {
 // A notice that belongs to no device (mute hotkeys): shown on the short-lived notification icon, like
 // widget-mode alerts, so it works in both display modes. Quiet: pressing a hotkey should not chime.
 void ShowAppNotice(const std::wstring& title, const std::wstring& message, const char* icon = "keyboard", Tone tone = Tone::Warn) {
+    g_updateNotice = false;
     if (!g_placeholderIcon) g_placeholderIcon = EmptyIcon(L"\u2013");
     g_alertIconAdded = TrayShow(g_alertIconAdded, ALERT_ICON_ID, g_placeholderIcon, L"BatteryHub", title.c_str(), message,
                                 NIIF_INFO | NIIF_NOSOUND, NoticeArt(icon, tone, tone == Tone::Mute ? 0 : tone == Tone::Full ? 100 : 50));
     if (g_alertIconAdded) SetTimer(g_hwnd, TIMER_ALERT_ICON, 60 * 1000, nullptr);
+}
+
+// A new version was found by the daily check. Clicking the notification opens the update window.
+void ShowUpdateNotice(const std::wstring& version) {
+    ShowAppNotice(T(L"A new version is available"), TF(L"Available version: {version}", { { L"version", version } }), "headset", Tone::Full);
+    if (!g_alertIconAdded) return;  // no taskbar to show it on yet: tried again on the next tick
+    g_updateNotice = true;
+    updates::NoticeShown();
 }
 
 // The saved shortcuts. Before any were saved, the two mute shortcuts, keeping the earlier on/off settings.
@@ -4018,6 +4030,9 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             switch (LOWORD(lp)) {
                 case WM_CONTEXTMENU:
                 case NIN_KEYSELECT: ShowMenu(); break;
+                case NIN_BALLOONUSERCLICK:
+                    if (HIWORD(lp) == ALERT_ICON_ID && g_updateNotice) { g_updateNotice = false; updates::Activate(h); }
+                    break;
                 case NIN_SELECT: {  // left click: that device's history (HIWORD(lp) = low 16 bits of its uid)
                     std::vector<std::wstring> hits;
                     for (const auto& [key, e] : g_entries)
@@ -4143,6 +4158,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 RefreshReadingAge();
                 Reconcile();
                 updates::Tick(h);
+                if (const std::wstring version = updates::PendingNotice(); !version.empty()) ShowUpdateNotice(version);
                 greeting::Tick();
             }
             if (wp == TIMER_ALERT_ICON) {

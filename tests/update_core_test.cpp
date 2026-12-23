@@ -33,6 +33,14 @@ std::string Replace(std::string value, const std::string& before, const std::str
 }
 
 int main() {
+    // Each new version is announced once, by the automatic check only, and not right at startup.
+    assert(NoticeDue(true, "v1.1.6", "", 30000));
+    assert(NoticeDue(true, "v1.1.6", "v1.1.5", 30000));
+    assert(!NoticeDue(true, "v1.1.6", "v1.1.6", 30000));
+    assert(!NoticeDue(false, "v1.1.6", "", 30000));
+    assert(!NoticeDue(true, "", "", 30000));
+    assert(!NoticeDue(true, "v1.1.6", "", 29999));
+
     Version current, candidate;
     assert(ParseVersion("1.0.9", current));
     assert(ParseVersion("v1.0.10", candidate) && Newer(candidate, current));

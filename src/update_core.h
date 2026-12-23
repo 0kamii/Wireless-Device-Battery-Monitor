@@ -33,6 +33,10 @@ bool AllowedDownloadUrl(const std::wstring& url);
 // True when the executable runs from a Scoop app folder (...\scoop\apps\<app>\<version or current>\, or a custom
 // Scoop root's ...\apps\batteryhub\...\). Scoop owns those files, so the app tells the user to run `scoop update`.
 bool ScoopInstall(const std::wstring& executable);
+// One notification per new version, only from the automatic check, and not in the first 30 seconds,
+// when the taskbar may still be starting.
+bool NoticeDue(bool automatic, const std::string& available, const std::string& notified, std::uint64_t runningMs);
+
 struct CheckSchedule {
     std::uint64_t lastAttempt = 0, nextAutomatic = 0, retryAfter = 0;
     bool Due(std::uint64_t now) const;

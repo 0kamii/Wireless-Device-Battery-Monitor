@@ -32,7 +32,8 @@ Operation operation = Operation::Idle;
 ReleaseInfo known;
 CheckSchedule schedule;
 bool automatic = true, manual = false, dialogOpen = false;
-ULONGLONG started = 0;
+ULONGLONG started = 0, appStarted = 0;
+std::string notified;  // the version the last notification was about
 std::thread worker;
 std::mutex resultMutex;
 Result result;
@@ -231,13 +232,17 @@ void Initialize() {
     if (packaged::IsPackaged()) return;  // the Microsoft Store updates the packaged app
     startupMessage = ReportFinishedUpdate(GetCommandLineW());
     CleanOldDownloads();
-    started = GetTickCount64();
+    started = appStarted = GetTickCount64();
     DWORD enabled = 1, size = sizeof(enabled);
     RegGetValueW(HKEY_CURRENT_USER, Settings, L"AutoCheckUpdates", RRF_RT_REG_DWORD, nullptr, &enabled, &size);
     automatic = enabled != 0;
     if (!appversion::official) return;
     schedule = { ReadTime(L"LastAttempt"), ReadTime(L"NextAutomatic"), ReadTime(L"RetryAfter") };
     wchar_t tag[64]{};
+    size = sizeof(tag);
+    if (RegGetValueW(HKEY_CURRENT_USER, Cache, L"NotifiedVersion", RRF_RT_REG_SZ, nullptr, tag, &size) == ERROR_SUCCESS)
+        for (wchar_t c : tag) { if (!c || c > 127) break; notified += (char)c; }
+    tag[0] = 0;
     size = sizeof(tag);
     Version current, cached;
     ParseVersion(appversion::text, current);
@@ -287,7 +292,7 @@ void Tick(HWND owner) {
         if (manual) {
             manual = false;
             if (!completed.success) ShowMessage(owner, lastError.c_str());
-            else if (!known.tag.empty()) ShowAvailable(owner);
+            else if (!known.tag.empty()) { NoticeShown(); ShowAvailable(owner); }
             else ShowMessage(owner, L"BatteryHub is up to date.");
         }
     }
@@ -315,6 +320,18 @@ void ToggleAutomatic() {
 
 bool Found() {
     return !known.tag.empty();
+}
+
+std::wstring PendingNotice() {
+    if (Busy() || shuttingDown || packaged::IsPackaged() ||
+        !NoticeDue(AutomaticEnabled(), known.tag, notified, GetTickCount64() - appStarted)) return {};
+    return Widen(known.tag);
+}
+
+void NoticeShown() {
+    notified = known.tag;
+    auto tag = Widen(notified);
+    RegSetKeyValueW(HKEY_CURRENT_USER, Cache, L"NotifiedVersion", REG_SZ, tag.c_str(), (DWORD)((tag.size() + 1) * sizeof(wchar_t)));
 }
 
 std::wstring MenuLabel() {

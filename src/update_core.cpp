@@ -54,6 +54,10 @@ bool AllowedDownloadUrl(const std::wstring& url) {
     return false;
 }
 
+bool NoticeDue(bool automatic, const std::string& available, const std::string& notified, std::uint64_t runningMs) {
+    return automatic && !available.empty() && available != notified && runningMs >= 30000;
+}
+
 bool CheckSchedule::Due(std::uint64_t now) const {
     // A clock moved backwards must not disable checking indefinitely.
     return now >= nextAutomatic || nextAutomatic - now > 24 * 60 * 60;
