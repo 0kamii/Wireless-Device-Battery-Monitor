@@ -16,7 +16,7 @@ The firmware change is a port of the battery report from [padronjosef/nuphy-air6
 
 Captured from the keyboard: `03 43 03` (67%, on battery) and `03 64 04` (charger connected).
 
-The keyboard sends the value about 3 seconds after the 2.4 GHz link connects, when the charger is plugged in or removed, when the level changes (at most once a minute), when the battery key is pressed, and every 5 minutes while awake. It sends nothing while asleep.
+The keyboard sends the value about 3 seconds after the 2.4 GHz link connects, after the keyboard wakes up, when the charger is plugged in or removed, when the battery key is pressed, and every minute while awake. It sends nothing while asleep.
 
 The driver shares the Halo96 V2 reader ([nuphy-halo96-v2.md](nuphy-halo96-v2.md)): interface 1, usage `000C:0001`, opened read-only. It matches the exact USB product name `NuPhy Halo75 V2 Dongle`, because other models use the same IDs. A value is kept for 30 minutes.
 

@@ -23,7 +23,7 @@ struct Model {
 
 constexpr Model kModels[] = {
     { L"NuPhy Halo96 V2 Dongle", L"NuPhy Halo96 V2", 35000, false },         // frame about every 15 seconds
-    { L"NuPhy Halo75 V2 Dongle", L"NuPhy Halo75 V2", 30 * 60 * 1000, true },  // on change and every 5 minutes, silent while asleep
+    { L"NuPhy Halo75 V2 Dongle", L"NuPhy Halo75 V2", 30 * 60 * 1000, true },  // every minute, silent while asleep
 };
 
 class Receiver {
@@ -134,7 +134,7 @@ void PollNuphyHalo96(PollContext& ctx) {
         if (sample.percent >= 0) {
             answered.insert(status.key);
         } else {
-            // The Halo75 V2 can stay silent for 5 minutes after the app starts, and longer while asleep. If it was
+            // The Halo75 V2 can stay silent for a minute after the app starts, and longer while asleep. If it was
             // read before, list it so the app shows its last level (restored from the battery history after a restart).
             const bool read = answered.count(status.key) != 0;
             if (!it->second->SingleReport() || (!read && !ctx.SeenBefore(status.key))) continue;
