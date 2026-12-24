@@ -11,14 +11,16 @@ The firmware change is a port of the battery report from [padronjosef/nuphy-air6
 | Usage | Meaning |
 | --- | --- |
 | `0300 + percent` | On battery |
-| `0400 + percent` | Charger connected. The radio module reports a fixed 100% in this state |
+| `0400 + percent` | Charger connected. The keyboard firmware sets the level to a fixed 100% in this state (`rf.c`) |
 | `0000` | Release, sent after each value |
 
 Captured from the keyboard: `03 43 03` (67%, on battery) and `03 64 04` (charger connected).
 
 The keyboard sends the value about 3 seconds after the 2.4 GHz link connects, when the charger is plugged in or removed, when the level changes (at most once a minute), when the battery key is pressed, and every 5 minutes while awake. It sends nothing while asleep.
 
-The driver shares the Halo96 V2 reader ([nuphy-halo96-v2.md](nuphy-halo96-v2.md)): interface 1, usage `000C:0001`, opened read-only. It matches the exact USB product name `NuPhy Halo75 V2 Dongle`, because other models use the same IDs. A value is kept for 30 minutes. After the app starts, the keyboard can take up to 5 minutes to appear, and a single `--list` usually finishes before the first report.
+The driver shares the Halo96 V2 reader ([nuphy-halo96-v2.md](nuphy-halo96-v2.md)): interface 1, usage `000C:0001`, opened read-only. It matches the exact USB product name `NuPhy Halo75 V2 Dongle`, because other models use the same IDs. A value is kept for 30 minutes.
+
+After the app starts, or when the keyboard sleeps for longer than that, the app shows the last level as **Last known** until the next report. The level comes from the battery history, so a keyboard that was never read is not listed. While charging, the app shows the charging state and the last level read on battery, because the reported 100% is not a measurement. A single `--list` usually finishes before the first report.
 
 ## Building the firmware
 

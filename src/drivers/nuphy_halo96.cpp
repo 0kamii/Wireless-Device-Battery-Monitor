@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <map>
 #include <memory>
+#include <set>
 
 namespace {
 
@@ -42,6 +43,7 @@ public:
 
     bool Running() const { return thread_ != nullptr; }
     const wchar_t* Name() const { return model_.name; }
+    bool SingleReport() const { return model_.singleReport; }
 
     nuphy::BatterySample Sample() {
         AcquireSRWLockShared(&lock_);
@@ -108,6 +110,7 @@ void PollNuphyHalo96(PollContext& ctx) {
     // The receiving thread preserves the timing of the burst without making the
     // normal poll wait for the next 15-second broadcast, including on stock firmware.
     static std::map<std::wstring, std::unique_ptr<Receiver>> receivers;
+    static std::set<std::wstring> answered;  // keys read since the app started
     std::set<std::wstring> present;
     for (const auto* c : ctx.Find(kVendor, kProduct, [](const HidColl& c) {
              return c.iface == 1 && c.page() == 0x000c && c.usage() == 0x0001 && c.inLen() == 3;
@@ -126,14 +129,24 @@ void PollNuphyHalo96(PollContext& ctx) {
         present.insert(c->path);
 
         const auto sample = it->second->Sample();
-        if (sample.percent < 0) continue;
         DeviceStatus status;
         status.key = L"nuphy:" + c->path;
+        if (sample.percent >= 0) {
+            answered.insert(status.key);
+        } else {
+            // The Halo75 V2 can stay silent for 5 minutes after the app starts, and longer while asleep. If it was
+            // read before, list it so the app shows its last level (restored from the battery history after a restart).
+            const bool read = answered.count(status.key) != 0;
+            if (!it->second->SingleReport() || (!read && !ctx.SeenBefore(status.key))) continue;
+            status.outcome = read ? BatteryOutcome::NoResponse : BatteryOutcome::NotYetRead;
+        }
         status.name = it->second->Name();
         status.via = L"2.4 GHz receiver";
         status.kind = DeviceKind::Keyboard;
-        status.percent = sample.percent;
         status.charging = sample.charging;
+        status.showLastBatteryOffline = it->second->SingleReport();
+        // The Halo75 V2 firmware always says 100% while charging: keep showing the last real level instead.
+        if (!sample.charging || !it->second->SingleReport()) status.percent = sample.percent;
         ctx.Add(status, kVendor, kProduct);
     }
     for (auto it = receivers.begin(); it != receivers.end();) {

@@ -114,6 +114,8 @@ test: test-registered test-update-core test-update-win test-update-signature
 	./build/ichip_keyboard_driver_test.exe
 	$(CXX) $(CXXFLAGS) tests/nuphy_protocol_test.cpp -o build/nuphy_protocol_test.exe
 	./build/nuphy_protocol_test.exe
+	$(CXX) $(CXXFLAGS) tests/nuphy_battery_firmware_test.cpp src/drivers/nuphy_halo96.cpp -o build/nuphy_battery_firmware_test.exe
+	./build/nuphy_battery_firmware_test.exe
 	$(CXX) $(CXXFLAGS) tests/maono_driver_test.cpp src/drivers/maono.cpp -o build/maono_driver_test.exe
 	./build/maono_driver_test.exe
 	$(CXX) $(CXXFLAGS) tests/sonix_driver_test.cpp src/drivers/sonix.cpp -o build/sonix_driver_test.exe
